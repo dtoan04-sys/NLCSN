@@ -25,6 +25,10 @@ if str(AI_SERVICE_DIR) not in sys.path:
 class SecurityAndOrdersTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls._prev_env = {
+            k: os.environ.get(k)
+            for k in ("SKIP_AI_LOAD", "USE_SQLITE", "SQLITE_DB_PATH")
+        }
         cls.tmp_dir = Path(tempfile.mkdtemp(prefix="florabotanic_test_"))
         cls.db_copy = cls.tmp_dir / "test_caykiengla.db"
         shutil.copy2(AI_SERVICE_DIR / "caykiengla.db", cls.db_copy)
@@ -40,6 +44,11 @@ class SecurityAndOrdersTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        for k, v in cls._prev_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
         shutil.rmtree(cls.tmp_dir, ignore_errors=True)
 
     # ------------------------------------------------------------------
@@ -520,6 +529,405 @@ class SecurityAndOrdersTests(unittest.TestCase):
             )
             self.assertEqual(r_ok_opt.headers.get("access-control-allow-origin"), allowed_origin)
             self.assertNotEqual(r_ok_opt.headers.get("access-control-allow-credentials"), "true")
+
+    # ------------------------------------------------------------------
+    # Wave-3 hardening tests (3 tests -> 15 total)
+    # ------------------------------------------------------------------
+    def test_concurrent_review_creation_no_duplicate_ids(self):
+        num_threads = 8
+        token_u2 = self.main.create_access_token(2, "user2", "USER")
+
+        def submit_review(idx: int):
+            with TestClient(self.main.app) as c:
+                return c.post(
+                    "/api/danh-gia",
+                    headers={"Authorization": f"Bearer {token_u2}"},
+                    json={
+                        "MaSanPham": 1,
+                        "SoSao": 5,
+                        "NoiDungBinhLuan": f"Concurrent review #{idx}",
+                    },
+                )
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=num_threads) as pool:
+            responses = list(pool.map(submit_review, range(num_threads)))
+
+        ok_res = [r for r in responses if r.status_code == 200]
+        self.assertEqual(
+            len(ok_res),
+            num_threads,
+            f"Expected {num_threads} succeeded reviews, got {[(r.status_code, r.text) for r in responses]}",
+        )
+
+        review_ids = [r.json()["MaDanhGia"] for r in ok_res]
+        self.assertEqual(len(set(review_ids)), num_threads, f"Duplicate MaDanhGia found: {review_ids}")
+
+        conn = self.main.get_db_connection()
+        cur = conn.cursor()
+        placeholders = ",".join("?" for _ in review_ids)
+        rows = cur.execute(
+            f"SELECT MADANHGIA FROM DANH_GIA_SAN_PHAM WHERE MADANHGIA IN ({placeholders})",
+            tuple(review_ids),
+        ).fetchall()
+        conn.close()
+        self.assertEqual(len(rows), num_threads)
+
+    def test_rate_limit_ignores_spoofed_xff_from_untrusted_client(self):
+        # 1. Direct unit check of _get_client_ip for trusted vs untrusted peers
+        def _make_req(peer_host: str, xff: str = ""):
+            headers = {"x-forwarded-for": xff} if xff else {}
+            return types.SimpleNamespace(
+                client=types.SimpleNamespace(host=peer_host),
+                headers=headers,
+            )
+
+        with mock.patch.dict(os.environ, {"TRUSTED_PROXIES": "127.0.0.1,::1"}):
+            # Untrusted peer spoofing X-Forwarded-For -> header MUST be ignored
+            self.assertEqual(
+                self.main._get_client_ip(_make_req("198.51.100.9", "203.0.113.50")),
+                "198.51.100.9",
+            )
+            # Trusted proxy (127.0.0.1) -> walk right-to-left skipping trusted hops
+            self.assertEqual(
+                self.main._get_client_ip(_make_req("127.0.0.1", "198.51.100.1, 203.0.113.50, 127.0.0.1")),
+                "203.0.113.50",
+            )
+
+        # 2. HTTP TestClient check: TestClient peer is "testclient" (untrusted under default TRUSTED_PROXIES)
+        fake_bytes = b"not-an-image"
+        try:
+            with self.main._AI_RATE_LOCK:
+                self.main._AI_RATE_BUCKETS.clear()
+
+            with mock.patch.dict(
+                os.environ,
+                {"AI_RATE_LIMIT_PER_MIN": "3", "TRUSTED_PROXIES": "127.0.0.1,::1"},
+            ):
+                statuses = []
+                for idx in range(4):
+                    resp = self.client.post(
+                        "/api/nhan-dien-anh",
+                        headers={"X-Forwarded-For": f"10.0.0.{idx + 1}"},
+                        files={"file": ("fake.jpg", fake_bytes, "image/jpeg")},
+                    )
+                    statuses.append(resp.status_code)
+                self.assertTrue(all(s != 429 for s in statuses[:3]), f"Early 429: {statuses}")
+                self.assertEqual(statuses[3], 429, f"Expected 429 when spoofing XFF from untrusted client: {statuses}")
+
+            # 3. Trusted proxy branch: add "testclient" to TRUSTED_PROXIES -> distinct XFF hops get distinct buckets
+            with self.main._AI_RATE_LOCK:
+                self.main._AI_RATE_BUCKETS.clear()
+
+            with mock.patch.dict(
+                os.environ,
+                {"AI_RATE_LIMIT_PER_MIN": "3", "TRUSTED_PROXIES": "127.0.0.1,::1,testclient"},
+            ):
+                distinct_statuses = []
+                for idx in range(4):
+                    resp = self.client.post(
+                        "/api/nhan-dien-anh",
+                        headers={"X-Forwarded-For": f"203.0.113.{idx + 10}"},
+                        files={"file": ("fake.jpg", fake_bytes, "image/jpeg")},
+                    )
+                    distinct_statuses.append(resp.status_code)
+                self.assertTrue(
+                    all(s != 429 for s in distinct_statuses),
+                    f"Trusted proxy distinct XFF clients should not share bucket: {distinct_statuses}",
+                )
+
+                # Same XFF client via trusted proxy still hits 429 on 4th request
+                same_statuses = []
+                for _ in range(4):
+                    resp = self.client.post(
+                        "/api/nhan-dien-anh",
+                        headers={"X-Forwarded-For": "203.0.113.99, 127.0.0.1"},
+                        files={"file": ("fake.jpg", fake_bytes, "image/jpeg")},
+                    )
+                    same_statuses.append(resp.status_code)
+                self.assertTrue(all(s != 429 for s in same_statuses[:3]), f"Early 429: {same_statuses}")
+                self.assertEqual(same_statuses[3], 429, f"Same XFF client via trusted proxy must hit 429: {same_statuses}")
+        finally:
+            with self.main._AI_RATE_LOCK:
+                self.main._AI_RATE_BUCKETS.clear()
+
+    def test_cors_blocks_arbitrary_vercel_and_trycloudflare_subdomains(self):
+        blocked_origins = (
+            "https://evil-attacker.vercel.app",
+            "https://evil.trycloudflare.com",
+        )
+        for origin in blocked_origins:
+            r_opt = self.client.options(
+                "/health",
+                headers={
+                    "Origin": origin,
+                    "Access-Control-Request-Method": "GET",
+                },
+            )
+            self.assertIsNone(
+                r_opt.headers.get("access-control-allow-origin"),
+                f"OPTIONS must block arbitrary origin {origin}, got {r_opt.headers.get('access-control-allow-origin')}",
+            )
+            self.assertNotEqual(r_opt.headers.get("access-control-allow-credentials"), "true")
+
+            r_get = self.client.get("/health", headers={"Origin": origin})
+            self.assertEqual(r_get.status_code, 200)
+            self.assertIsNone(
+                r_get.headers.get("access-control-allow-origin"),
+                f"GET must block arbitrary origin {origin}, got {r_get.headers.get('access-control-allow-origin')}",
+            )
+            self.assertNotEqual(r_get.headers.get("access-control-allow-credentials"), "true")
+
+        for allowed_origin in ("http://localhost:5173", "https://localhost"):
+            r_get = self.client.get("/health", headers={"Origin": allowed_origin})
+            self.assertEqual(r_get.status_code, 200)
+            self.assertEqual(r_get.headers.get("access-control-allow-origin"), allowed_origin)
+            self.assertNotEqual(r_get.headers.get("access-control-allow-credentials"), "true")
+
+            r_opt = self.client.options(
+                "/health",
+                headers={
+                    "Origin": allowed_origin,
+                    "Access-Control-Request-Method": "GET",
+                },
+            )
+            self.assertEqual(r_opt.headers.get("access-control-allow-origin"), allowed_origin)
+            self.assertNotEqual(r_opt.headers.get("access-control-allow-credentials"), "true")
+
+    # ------------------------------------------------------------------
+    # Order status state machine & concurrency tests
+    # ------------------------------------------------------------------
+    def _get_stock(self, ma_san_pham: int) -> int:
+        conn = self.main.get_db_connection()
+        try:
+            row = conn.cursor().execute(
+                "SELECT SOLUONGTONKHO FROM SAN_PHAM WHERE MASANPHAM = ?", (ma_san_pham,)
+            ).fetchone()
+            return int(row[0])
+        finally:
+            conn.close()
+
+    def _get_order_status_and_payment(self, ma_don_hang: int):
+        conn = self.main.get_db_connection()
+        try:
+            row = conn.cursor().execute(
+                "SELECT TRANGTHAIDONHANG, TRANGTHAITHANHTOAN FROM DON_HANG WHERE MADONHANG = ?",
+                (ma_don_hang,),
+            ).fetchone()
+            return row[0], row[1]
+        finally:
+            conn.close()
+
+    def test_order_state_machine_blocks_terminal_transitions_with_409(self):
+        token_user = self.main.create_access_token(1, "user1", "USER")
+        token_admin = self.main.create_access_token(999, "admin", "ADMIN")
+
+        # Ensure product 1 has enough stock
+        conn = self.main.get_db_connection()
+        conn.cursor().execute("UPDATE SAN_PHAM SET SOLUONGTONKHO = SOLUONGTONKHO + 20 WHERE MASANPHAM = 1")
+        conn.commit()
+        conn.close()
+
+        stock_start = self._get_stock(1)
+
+        # 1. Create order #1 -> advance Chờ xử lý -> Đã xác nhận -> Đang giao -> Đã giao hàng
+        r_ord1 = self.client.post(
+            "/api/don-hang",
+            headers={"Authorization": f"Bearer {token_user}"},
+            json={
+                "DiaChiNhanHang": "State Machine Test 1",
+                "SdtNhanHang": "0901111111",
+                "PhuongThucThanhToan": "COD",
+                "Items": [{"MaSanPham": 1, "SoLuongMua": 2}],
+            },
+        )
+        self.assertEqual(r_ord1.status_code, 200, r_ord1.text)
+        oid1 = r_ord1.json()["MaDonHang"]
+        self.assertEqual(self._get_stock(1), stock_start - 2)
+
+        # Chờ xử lý -> Đã giao hàng directly must be 409
+        r_skip = self.client.put(
+            f"/api/admin/don-hang/{oid1}/trang-thai",
+            headers={"Authorization": f"Bearer {token_admin}"},
+            json={"TrangThaiDonHang": "Đã giao hàng"},
+        )
+        self.assertEqual(r_skip.status_code, 409)
+        self.assertEqual(self._get_order_status_and_payment(oid1)[0], "Chờ xử lý")
+
+        # Chờ xử lý -> Đã xác nhận
+        r_conf = self.client.put(
+            f"/api/admin/don-hang/{oid1}/trang-thai",
+            headers={"Authorization": f"Bearer {token_admin}"},
+            json={"TrangThaiDonHang": "Đã xác nhận"},
+        )
+        self.assertEqual(r_conf.status_code, 200, r_conf.text)
+
+        # Customer cannot cancel when Đã xác nhận
+        r_cust_conf = self.client.put(
+            f"/api/don-hang/{oid1}/huy",
+            headers={"Authorization": f"Bearer {token_user}"},
+        )
+        self.assertEqual(r_cust_conf.status_code, 409)
+
+        # Đã xác nhận -> Đang giao
+        r_ship = self.client.put(
+            f"/api/admin/don-hang/{oid1}/trang-thai",
+            headers={"Authorization": f"Bearer {token_admin}"},
+            json={"TrangThaiDonHang": "Đang giao"},
+        )
+        self.assertEqual(r_ship.status_code, 200, r_ship.text)
+
+        # Customer & Admin cannot cancel when Đang giao
+        self.assertEqual(
+            self.client.put(
+                f"/api/don-hang/{oid1}/huy",
+                headers={"Authorization": f"Bearer {token_user}"},
+            ).status_code,
+            409,
+        )
+        self.assertEqual(
+            self.client.put(
+                f"/api/admin/don-hang/{oid1}/trang-thai",
+                headers={"Authorization": f"Bearer {token_admin}"},
+                json={"TrangThaiDonHang": "Đã hủy"},
+            ).status_code,
+            409,
+        )
+
+        # Đang giao -> Đã giao hàng
+        r_deliv = self.client.put(
+            f"/api/admin/don-hang/{oid1}/trang-thai",
+            headers={"Authorization": f"Bearer {token_admin}"},
+            json={"TrangThaiDonHang": "Đã giao hàng"},
+        )
+        self.assertEqual(r_deliv.status_code, 200, r_deliv.text)
+        st1, pay1 = self._get_order_status_and_payment(oid1)
+        self.assertEqual(st1, "Đã giao hàng")
+        self.assertEqual(pay1, "Đã thanh toán")
+
+        stock_after_delivered = self._get_stock(1)
+
+        # Terminal case A: Đã giao hàng -> Đã hủy (both admin and customer blocked with 409, status & inventory unchanged)
+        r_adm_cancel_deliv = self.client.put(
+            f"/api/admin/don-hang/{oid1}/trang-thai",
+            headers={"Authorization": f"Bearer {token_admin}"},
+            json={"TrangThaiDonHang": "Đã hủy"},
+        )
+        self.assertEqual(r_adm_cancel_deliv.status_code, 409)
+
+        r_cust_cancel_deliv = self.client.put(
+            f"/api/don-hang/{oid1}/huy",
+            headers={"Authorization": f"Bearer {token_user}"},
+        )
+        self.assertEqual(r_cust_cancel_deliv.status_code, 409)
+
+        self.assertEqual(self._get_order_status_and_payment(oid1)[0], "Đã giao hàng")
+        self.assertEqual(self._get_stock(1), stock_after_delivered)
+
+        # 2. Create order #2 -> cancel it -> verify Đã hủy -> Đã giao hàng blocked with 409
+        r_ord2 = self.client.post(
+            "/api/don-hang",
+            headers={"Authorization": f"Bearer {token_user}"},
+            json={
+                "DiaChiNhanHang": "State Machine Test 2",
+                "SdtNhanHang": "0901111111",
+                "PhuongThucThanhToan": "COD",
+                "Items": [{"MaSanPham": 1, "SoLuongMua": 3}],
+            },
+        )
+        self.assertEqual(r_ord2.status_code, 200, r_ord2.text)
+        oid2 = r_ord2.json()["MaDonHang"]
+        self.assertEqual(self._get_stock(1), stock_after_delivered - 3)
+
+        r_cancel2 = self.client.put(
+            f"/api/don-hang/{oid2}/huy",
+            headers={"Authorization": f"Bearer {token_user}"},
+        )
+        self.assertEqual(r_cancel2.status_code, 200, r_cancel2.text)
+        self.assertEqual(self._get_order_status_and_payment(oid2)[0], "Đã hủy")
+        self.assertEqual(self._get_stock(1), stock_after_delivered)
+
+        # Terminal case B: Đã hủy -> Đã giao hàng (and Đã hủy -> Đã hủy) blocked with 409, status & inventory unchanged
+        for target_st in ("Đã giao hàng", "Đã hoàn thành", "Đã xác nhận", "Đang giao", "Đã hủy"):
+            r_bad = self.client.put(
+                f"/api/admin/don-hang/{oid2}/trang-thai",
+                headers={"Authorization": f"Bearer {token_admin}"},
+                json={"TrangThaiDonHang": target_st},
+            )
+            self.assertEqual(r_bad.status_code, 409, f"Expected 409 for Đã hủy -> {target_st}, got {r_bad.status_code}")
+
+        self.assertEqual(self._get_order_status_and_payment(oid2)[0], "Đã hủy")
+        self.assertEqual(self._get_stock(1), stock_after_delivered)
+
+    def test_concurrent_cancel_does_not_double_restore_inventory_or_voucher(self):
+        token_user = self.main.create_access_token(1, "user1", "USER")
+        token_admin = self.main.create_access_token(999, "admin", "ADMIN")
+
+        conn = self.main.get_db_connection()
+        cur = conn.cursor()
+        cur.execute("UPDATE SAN_PHAM SET SOLUONGTONKHO = SOLUONGTONKHO + 20 WHERE MASANPHAM = 1")
+        cur.execute("SELECT ISNULL(MAX(MACHUONGTRINHGIAMGIA), 0) + 1 FROM CHUONG_TRINH_GIAM_GIA")
+        vid = int(cur.fetchone()[0])
+        cur.execute(
+            """
+            INSERT INTO CHUONG_TRINH_GIAM_GIA (
+                MACHUONGTRINHGIAMGIA, TENMAGIAMGIA, TENCHUONGTRINHGIAMGIA,
+                LOAIGIAMGIA, GIATRIGIAM, TOIDA, TOITHIEU, SOLUONGPHIEU, SOLUONGDADUNG,
+                MOTA, NGAYBATDAU, NGAYKETTHUC
+            )
+            VALUES (?, ?, N'Test Concurrent Cancel Voucher', 'SoTien', 10000, 10000, 0, 10, 0, N'Test', NULL, NULL)
+            """,
+            (vid, f"CONCUR_CANCEL_{vid}"),
+        )
+        conn.commit()
+        conn.close()
+
+        stock_before_order = self._get_stock(1)
+
+        r_ord = self.client.post(
+            "/api/don-hang",
+            headers={"Authorization": f"Bearer {token_user}"},
+            json={
+                "DiaChiNhanHang": "Concurrent Cancel Test",
+                "SdtNhanHang": "0901111111",
+                "PhuongThucThanhToan": "COD",
+                "MaChuongTrinhGiamGia": vid,
+                "Items": [{"MaSanPham": 1, "SoLuongMua": 4}],
+            },
+        )
+        self.assertEqual(r_ord.status_code, 200, r_ord.text)
+        oid = r_ord.json()["MaDonHang"]
+        self.assertEqual(self._get_stock(1), stock_before_order - 4)
+
+        def _do_cancel(idx: int):
+            with TestClient(self.main.app) as c:
+                if idx % 2 == 0:
+                    return c.put(
+                        f"/api/don-hang/{oid}/huy",
+                        headers={"Authorization": f"Bearer {token_user}"},
+                    )
+                return c.put(
+                    f"/api/admin/don-hang/{oid}/trang-thai",
+                    headers={"Authorization": f"Bearer {token_admin}"},
+                    json={"TrangThaiDonHang": "Đã hủy"},
+                )
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+            responses = list(pool.map(_do_cancel, range(6)))
+
+        codes = [r.status_code for r in responses]
+        self.assertEqual(codes.count(200), 1, f"Expected exactly 1 cancel to succeed, got {codes}")
+        self.assertEqual(codes.count(409), 5, f"Expected 5 concurrent cancels to return 409, got {codes}")
+
+        self.assertEqual(self._get_order_status_and_payment(oid)[0], "Đã hủy")
+        self.assertEqual(self._get_stock(1), stock_before_order)
+
+        conn = self.main.get_db_connection()
+        used_count = conn.cursor().execute(
+            "SELECT SOLUONGDADUNG FROM CHUONG_TRINH_GIAM_GIA WHERE MACHUONGTRINHGIAMGIA = ?",
+            (vid,),
+        ).fetchone()[0]
+        conn.close()
+        self.assertEqual(int(used_count), 0)
 
 
 if __name__ == "__main__":

@@ -7,46 +7,73 @@ env/
 __pycache__/
 */__pycache__/
 *.pyc
+.pytest_cache/
+*/.pytest_cache/
 
-# Local Archive & Backups
-05_Luu_Tru_Backup/
-_Archive*/
-*/_Archive*/
+# IDE & OS generated files
+.DS_Store
+Thumbs.db
+*.log
+.vs/
+**/.vs/
 
-# Large binaries & executable files
+# Environment secrets
+.auth_secret
+*/.auth_secret
+.env
+*/.env
+.env.*
+*/.env.*
+!.env.example
+!*/.env.example
+
+# Build outputs
+frontend-kieng-la/android/app/build/
+frontend-kieng-la/android/.gradle/
+frontend-kieng-la/dist/
+
+# Large binaries & archives (keep Android APK and active AI weights)
 *.exe
 *.zip
 *.tar.gz
 *.rar
 
-# Uploaded images during testing
+# Uploaded images & runtime buffers
 uploads/
 */uploads/
 uploads/*
+ai-service/dataset_pipeline/online_buffer/
 
-# OS generated files
-.DS_Store
-Thumbs.db
-*.log
-.auth_secret
-*/.auth_secret
+# Keep only the active production AI model (.keras) in ai-service/model/
+ai-service/model/*.keras
+!ai-service/model/mobilenetv2_tu_so_0_seed_999.keras
+ai-service/model/seed_999_report/
 
-# Heavy training checkpoints & old backup models (keep only active 4-model ensemble)
-00_Tai_Lieu_Bao_Cao/Ket_Qua_Tu_So_0_99_123_999/**/*.keras
-00_Tai_Lieu_Bao_Cao/Ket_Qua_Tu_So_0_99_123_999/*.zip
+# Reports, thesis docs, design diagrams, reference papers, backups & raw datasets (kept local only)
+*.docx
+*.pdf
 ~$*.docx
-ai-service/model/best_model_80_10_10_clean.keras
-ai-service/model/best_model_old_backup.keras
-ai-service/model/best_model_seed_999_fixed.keras
-ai-service/model/efficientnet_b0_30k.keras
-frontend-kieng-la/android/app/build/
-frontend-kieng-la/android/.gradle/
-frontend-kieng-la/dist/
-
-# Heavy test media, raw datasets & large PDFs
+00_Tai_Lieu_Bao_Cao/
+01_Thiet_Ke_CSDL_PowerDesigner/
+04_Cong_Cu_Ho_Tro/
+05_Luu_Tru_Backup/
+06_Mo_Hinh_AI_Colab_Moi/
+MAU BAO CAO/
+bao_tham_khao/
+stitch_floraai_ai_plant_e_commerce/
+_Archive*/
+*/_Archive*/
 anh test/
 bo_sung_thuc_te/
-06_Mo_Hinh_AI_Colab_Moi/clip_frames/
-06_Mo_Hinh_AI_Colab_Moi/school_plants_dataset/
-06_Mo_Hinh_AI_Colab_Moi/best_model_school_finetuned.keras
-bao_tham_khao/*.pdf
+dataset_florabotanic_v2/
+outputs/
+CHANGELOG_BAO_CAO.md
+DATASET_IMPROVEMENT_REPORT.md
+ML_SCIENTIFIC_AUDIT_REPORT.md
+metadata.csv
+priority_species.csv
+clean_dataset.py
+collect_plant_images.py
+verify_dataset.py
+ve_bieu_do_so_sanh.py
+KIEM_TRA_ANH.bat

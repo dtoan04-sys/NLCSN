@@ -1,0 +1,902 @@
+[
+  {
+    "id": 1,
+    "speciesId": 1,
+    "speciesName": "Violet châu Phi (Saintpaulia ionantha)",
+    "name": "Violet châu Phi — chậu giống mẫu",
+    "price": 85000,
+    "stock": 22,
+    "size": "Chậu đường kính 14 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 2,
+    "speciesId": 2,
+    "speciesName": "Nha đam (Aloe vera)",
+    "name": "Nha đam — chậu giống mẫu",
+    "price": 60000,
+    "stock": 29,
+    "size": "Chậu đường kính 16 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 3,
+    "speciesId": 3,
+    "speciesName": "Hồng môn (Anthurium andraeanum)",
+    "name": "Hồng môn — chậu giống mẫu",
+    "price": 150000,
+    "stock": 36,
+    "size": "Chậu đường kính 18 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 4,
+    "speciesId": 4,
+    "speciesName": "Cau vàng (Dypsis lutescens)",
+    "name": "Cau vàng — chậu giống mẫu",
+    "price": 180000,
+    "stock": 43,
+    "size": "Chậu đường kính 12 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 5,
+    "speciesId": 5,
+    "speciesName": "Trầu bà mũi tên (tróc bạc) (Syngonium podophyllum)",
+    "name": "Trầu bà mũi tên (tróc bạc) — chậu giống mẫu",
+    "price": 70000,
+    "stock": 50,
+    "size": "Chậu đường kính 14 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 6,
+    "speciesId": 6,
+    "speciesName": "Măng tây cảnh (Asparagus setaceus)",
+    "name": "Măng tây cảnh — chậu giống mẫu",
+    "price": 70000,
+    "stock": 57,
+    "size": "Chậu đường kính 16 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 7,
+    "speciesId": 7,
+    "speciesName": "Trường sinh lá tròn (Peperomia obtusifolia)",
+    "name": "Trường sinh lá tròn — chậu giống mẫu",
+    "price": 85000,
+    "stock": 64,
+    "size": "Chậu đường kính 18 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 8,
+    "speciesId": 8,
+    "speciesName": "Thảm nước mắt (Soleirolia soleirolii)",
+    "name": "Thảm nước mắt — chậu giống mẫu",
+    "price": 65000,
+    "stock": 21,
+    "size": "Chậu đường kính 12 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 9,
+    "speciesId": 9,
+    "speciesName": "Thiên điểu hoa cam (Strelitzia reginae)",
+    "name": "Thiên điểu hoa cam — chậu giống mẫu",
+    "price": 200000,
+    "stock": 28,
+    "size": "Chậu đường kính 14 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 10,
+    "speciesId": 10,
+    "speciesName": "Dương xỉ tổ chim (Asplenium nidus)",
+    "name": "Dương xỉ tổ chim — chậu giống mẫu",
+    "price": 120000,
+    "stock": 35,
+    "size": "Chậu đường kính 16 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 11,
+    "speciesId": 11,
+    "speciesName": "Môn nhung đen (Alocasia reginula)",
+    "name": "Môn nhung đen — chậu giống mẫu",
+    "price": 220000,
+    "stock": 42,
+    "size": "Chậu đường kính 18 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 12,
+    "speciesId": 12,
+    "speciesName": "Dứa cảnh tâm đỏ (Neoregelia carolinae)",
+    "name": "Dứa cảnh tâm đỏ — chậu giống mẫu",
+    "price": 130000,
+    "stock": 49,
+    "size": "Chậu đường kính 12 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 13,
+    "speciesId": 13,
+    "speciesName": "Dương xỉ Boston (Nephrolepis exaltata)",
+    "name": "Dương xỉ Boston — chậu giống mẫu",
+    "price": 90000,
+    "stock": 56,
+    "size": "Chậu đường kính 14 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 14,
+    "speciesId": 14,
+    "speciesName": "Hoa rum trắng (Zantedeschia aethiopica)",
+    "name": "Hoa rum trắng — chậu giống mẫu",
+    "price": 140000,
+    "stock": 63,
+    "size": "Chậu đường kính 16 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 15,
+    "speciesId": 15,
+    "speciesName": "Tỏi rừng (Aspidistra elatior)",
+    "name": "Tỏi rừng — chậu giống mẫu",
+    "price": 130000,
+    "stock": 20,
+    "size": "Chậu đường kính 18 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 16,
+    "speciesId": 16,
+    "speciesName": "Hạnh phúc (Radermachera sinica)",
+    "name": "Hạnh phúc — chậu giống mẫu",
+    "price": 160000,
+    "stock": 27,
+    "size": "Chậu đường kính 12 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 17,
+    "speciesId": 17,
+    "speciesName": "Phú quý Siam (Aglaonema commutatum)",
+    "name": "Phú quý Siam — chậu giống mẫu",
+    "price": 110000,
+    "stock": 34,
+    "size": "Chậu đường kính 14 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 18,
+    "speciesId": 18,
+    "speciesName": "Dâm bụt (Hibiscus rosa-sinensis)",
+    "name": "Dâm bụt — chậu giống mẫu",
+    "price": 90000,
+    "stock": 41,
+    "size": "Chậu đường kính 16 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 19,
+    "speciesId": 19,
+    "speciesName": "Cỏ đồng tiền Trung Quốc (Pilea peperomioides)",
+    "name": "Cỏ đồng tiền Trung Quốc — chậu giống mẫu",
+    "price": 120000,
+    "stock": 48,
+    "size": "Chậu đường kính 18 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 20,
+    "speciesId": 20,
+    "speciesName": "Xương rồng Giáng sinh (Schlumbergera bridgesii)",
+    "name": "Xương rồng Giáng sinh — chậu giống mẫu",
+    "price": 130000,
+    "stock": 55,
+    "size": "Chậu đường kính 12 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 21,
+    "speciesId": 21,
+    "speciesName": "Hoa cúc (Chrysanthemum spp.)",
+    "name": "Hoa cúc — chậu giống mẫu",
+    "price": 60000,
+    "stock": 62,
+    "size": "Chậu đường kính 14 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 22,
+    "speciesId": 22,
+    "speciesName": "Tía tô cảnh (Coleus scutellarioides)",
+    "name": "Tía tô cảnh — chậu giống mẫu",
+    "price": 45000,
+    "stock": 19,
+    "size": "Chậu đường kính 16 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 23,
+    "speciesId": 23,
+    "speciesName": "Kim ngân lượng (Ardisia crenata)",
+    "name": "Kim ngân lượng — chậu giống mẫu",
+    "price": 180000,
+    "stock": 26,
+    "size": "Chậu đường kính 18 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 24,
+    "speciesId": 24,
+    "speciesName": "Thiết mộc lan (Dracaena fragrans)",
+    "name": "Thiết mộc lan — chậu giống mẫu",
+    "price": 200000,
+    "stock": 33,
+    "size": "Chậu đường kính 12 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 25,
+    "speciesId": 25,
+    "speciesName": "Vảy ốc (Ficus pumila)",
+    "name": "Vảy ốc — chậu giống mẫu",
+    "price": 60000,
+    "stock": 40,
+    "size": "Chậu đường kính 14 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 26,
+    "speciesId": 26,
+    "speciesName": "Xương rồng bát tiên (Euphorbia milii)",
+    "name": "Xương rồng bát tiên — chậu giống mẫu",
+    "price": 90000,
+    "stock": 47,
+    "size": "Chậu đường kính 16 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 27,
+    "speciesId": 27,
+    "speciesName": "Dong cảnh Ctenanthe (Ctenanthe spp.)",
+    "name": "Dong cảnh Ctenanthe — chậu giống mẫu",
+    "price": 130000,
+    "stock": 54,
+    "size": "Chậu đường kính 18 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 28,
+    "speciesId": 28,
+    "speciesName": "Thủy tiên Narcissus (Narcissus spp.)",
+    "name": "Thủy tiên Narcissus — chậu giống mẫu",
+    "price": 85000,
+    "stock": 61,
+    "size": "Chậu đường kính 12 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 29,
+    "speciesId": 29,
+    "speciesName": "Trầu bà đuôi rồng (Epipremnum pinnatum)",
+    "name": "Trầu bà đuôi rồng — chậu giống mẫu",
+    "price": 130000,
+    "stock": 18,
+    "size": "Chậu đường kính 14 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 30,
+    "speciesId": 30,
+    "speciesName": "Vạn niên thanh Dieffenbachia (Dieffenbachia spp.)",
+    "name": "Vạn niên thanh Dieffenbachia — chậu giống mẫu",
+    "price": 100000,
+    "stock": 25,
+    "size": "Chậu đường kính 16 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 31,
+    "speciesId": 31,
+    "speciesName": "Thường xuân (Hedera helix)",
+    "name": "Thường xuân — chậu giống mẫu",
+    "price": 75000,
+    "stock": 32,
+    "size": "Chậu đường kính 18 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 32,
+    "speciesId": 32,
+    "speciesName": "Mật cật (Rhapis excelsa)",
+    "name": "Mật cật — chậu giống mẫu",
+    "price": 230000,
+    "stock": 39,
+    "size": "Chậu đường kính 12 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 33,
+    "speciesId": 33,
+    "speciesName": "Bàng Singapore (Ficus lyrata)",
+    "name": "Bàng Singapore — chậu giống mẫu",
+    "price": 250000,
+    "stock": 46,
+    "size": "Chậu đường kính 14 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 34,
+    "speciesId": 34,
+    "speciesName": "Cẩm tú cầu (Hydrangea macrophylla)",
+    "name": "Cẩm tú cầu — chậu giống mẫu",
+    "price": 150000,
+    "stock": 53,
+    "size": "Chậu đường kính 16 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 35,
+    "speciesId": 35,
+    "speciesName": "Cô tòng (Codiaeum variegatum)",
+    "name": "Cô tòng — chậu giống mẫu",
+    "price": 100000,
+    "stock": 60,
+    "size": "Chậu đường kính 18 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 36,
+    "speciesId": 36,
+    "speciesName": "Môn khổng lồ (Alocasia macrorrhizos)",
+    "name": "Môn khổng lồ — chậu giống mẫu",
+    "price": 180000,
+    "stock": 17,
+    "size": "Chậu đường kính 12 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 37,
+    "speciesId": 37,
+    "speciesName": "Sanh bonsai (Ficus microcarpa)",
+    "name": "Sanh bonsai — chậu giống mẫu",
+    "price": 220000,
+    "stock": 24,
+    "size": "Chậu đường kính 14 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 38,
+    "speciesId": 38,
+    "speciesName": "Trúc đốm (Dracaena surculosa)",
+    "name": "Trúc đốm — chậu giống mẫu",
+    "price": 100000,
+    "stock": 31,
+    "size": "Chậu đường kính 16 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 39,
+    "speciesId": 39,
+    "speciesName": "Trầu bà cuống lông (Philodendron squamiferum)",
+    "name": "Trầu bà cuống lông — chậu giống mẫu",
+    "price": 280000,
+    "stock": 38,
+    "size": "Chậu đường kính 18 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 40,
+    "speciesId": 40,
+    "speciesName": "Môn lá màu (Caladium bicolor)",
+    "name": "Môn lá màu — chậu giống mẫu",
+    "price": 95000,
+    "stock": 45,
+    "size": "Chậu đường kính 12 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 41,
+    "speciesId": 41,
+    "speciesName": "Trầu bà lá tim theo nhãn (Philodendron cordatum)",
+    "name": "Trầu bà lá tim theo nhãn — chậu giống mẫu",
+    "price": 85000,
+    "stock": 52,
+    "size": "Chậu đường kính 14 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 42,
+    "speciesId": 42,
+    "speciesName": "Dạ lan hương (Hyacinthus orientalis)",
+    "name": "Dạ lan hương — chậu giống mẫu",
+    "price": 95000,
+    "stock": 59,
+    "size": "Chậu đường kính 16 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 43,
+    "speciesId": 43,
+    "speciesName": "Đỗ quyên Simsii (Rhododendron simsii)",
+    "name": "Đỗ quyên Simsii — chậu giống mẫu",
+    "price": 180000,
+    "stock": 16,
+    "size": "Chậu đường kính 18 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 44,
+    "speciesId": 44,
+    "speciesName": "Thu hải đường chữ thập (Begonia masoniana)",
+    "name": "Thu hải đường chữ thập — chậu giống mẫu",
+    "price": 160000,
+    "stock": 23,
+    "size": "Chậu đường kính 12 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 45,
+    "speciesId": 45,
+    "speciesName": "Ngọc bích (Crassula ovata)",
+    "name": "Ngọc bích — chậu giống mẫu",
+    "price": 85000,
+    "stock": 30,
+    "size": "Chậu đường kính 14 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 46,
+    "speciesId": 46,
+    "speciesName": "Sống đời Kalanchoe (Kalanchoe spp.)",
+    "name": "Sống đời Kalanchoe — chậu giống mẫu",
+    "price": 60000,
+    "stock": 37,
+    "size": "Chậu đường kính 16 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 47,
+    "speciesId": 47,
+    "speciesName": "Linh lan (Convallaria majalis)",
+    "name": "Linh lan — chậu giống mẫu",
+    "price": 160000,
+    "stock": 44,
+    "size": "Chậu đường kính 18 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 48,
+    "speciesId": 48,
+    "speciesName": "Phất dụ mảnh (Dracaena marginata)",
+    "name": "Phất dụ mảnh — chậu giống mẫu",
+    "price": 150000,
+    "stock": 51,
+    "size": "Chậu đường kính 12 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 49,
+    "speciesId": 49,
+    "speciesName": "Sen đá bông hồng trắng (Echeveria elegans)",
+    "name": "Sen đá bông hồng trắng — chậu giống mẫu",
+    "price": 55000,
+    "stock": 58,
+    "size": "Chậu đường kính 14 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 50,
+    "speciesId": 50,
+    "speciesName": "Kim ngân (Pachira aquatica)",
+    "name": "Kim ngân — chậu giống mẫu",
+    "price": 180000,
+    "stock": 15,
+    "size": "Chậu đường kính 16 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 51,
+    "speciesId": 51,
+    "speciesName": "Trầu bà Nam Mỹ (Monstera deliciosa)",
+    "name": "Trầu bà Nam Mỹ — chậu giống mẫu",
+    "price": 250000,
+    "stock": 22,
+    "size": "Chậu đường kính 18 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 52,
+    "speciesId": 52,
+    "speciesName": "Lẻ bạn (Tradescantia spathacea)",
+    "name": "Lẻ bạn — chậu giống mẫu",
+    "price": 55000,
+    "stock": 29,
+    "size": "Chậu đường kính 12 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 53,
+    "speciesId": 53,
+    "speciesName": "Cẩm nhung (Fittonia albivenis)",
+    "name": "Cẩm nhung — chậu giống mẫu",
+    "price": 60000,
+    "stock": 36,
+    "size": "Chậu đường kính 14 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 54,
+    "speciesId": 54,
+    "speciesName": "Môn thơm (Alocasia odora)",
+    "name": "Môn thơm — chậu giống mẫu",
+    "price": 150000,
+    "stock": 43,
+    "size": "Chậu đường kính 16 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 55,
+    "speciesId": 55,
+    "speciesName": "Hoa lan (Orchidaceae (nhóm chưa xác định))",
+    "name": "Hoa lan — chậu giống mẫu",
+    "price": 180000,
+    "stock": 50,
+    "size": "Chậu đường kính 18 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 56,
+    "speciesId": 56,
+    "speciesName": "Cau tiểu trâm (Chamaedorea elegans)",
+    "name": "Cau tiểu trâm — chậu giống mẫu",
+    "price": 80000,
+    "stock": 57,
+    "size": "Chậu đường kính 12 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 57,
+    "speciesId": 57,
+    "speciesName": "Chuối mỏ két (Heliconia psittacorum)",
+    "name": "Chuối mỏ két — chậu giống mẫu",
+    "price": 140000,
+    "stock": 64,
+    "size": "Chậu đường kính 14 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 58,
+    "speciesId": 58,
+    "speciesName": "Lan ý (Spathiphyllum spp.)",
+    "name": "Lan ý — chậu giống mẫu",
+    "price": 100000,
+    "stock": 21,
+    "size": "Chậu đường kính 16 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 59,
+    "speciesId": 59,
+    "speciesName": "Bạc hà (Mentha x piperita)",
+    "name": "Bạc hà — chậu giống mẫu",
+    "price": 45000,
+    "stock": 28,
+    "size": "Chậu đường kính 18 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 60,
+    "speciesId": 60,
+    "speciesName": "Trạng nguyên (Euphorbia pulcherrima)",
+    "name": "Trạng nguyên — chậu giống mẫu",
+    "price": 120000,
+    "stock": 35,
+    "size": "Chậu đường kính 12 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 61,
+    "speciesId": 61,
+    "speciesName": "Mặt nám (Hypoestes phyllostachya)",
+    "name": "Mặt nám — chậu giống mẫu",
+    "price": 60000,
+    "stock": 42,
+    "size": "Chậu đường kính 14 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 62,
+    "speciesId": 62,
+    "speciesName": "Chân voi (Beaucarnea recurvata)",
+    "name": "Chân voi — chậu giống mẫu",
+    "price": 240000,
+    "stock": 49,
+    "size": "Chậu đường kính 16 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 63,
+    "speciesId": 63,
+    "speciesName": "Đuôi công Maranta (Maranta leuconeura)",
+    "name": "Đuôi công Maranta — chậu giống mẫu",
+    "price": 130000,
+    "stock": 56,
+    "size": "Chậu đường kính 18 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 64,
+    "speciesId": 64,
+    "speciesName": "Dương xỉ chân thỏ (Davallia fejeensis)",
+    "name": "Dương xỉ chân thỏ — chậu giống mẫu",
+    "price": 120000,
+    "stock": 63,
+    "size": "Chậu đường kính 12 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 65,
+    "speciesId": 65,
+    "speciesName": "Trường sinh giọt nước (Peperomia polybotrya)",
+    "name": "Trường sinh giọt nước — chậu giống mẫu",
+    "price": 110000,
+    "stock": 20,
+    "size": "Chậu đường kính 14 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 66,
+    "speciesId": 66,
+    "speciesName": "Đuôi công lá dài (Calathea lancifolia)",
+    "name": "Đuôi công lá dài — chậu giống mẫu",
+    "price": 150000,
+    "stock": 27,
+    "size": "Chậu đường kính 16 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 67,
+    "speciesId": 67,
+    "speciesName": "Trầu bà đỏ (Philodendron erubescens)",
+    "name": "Trầu bà đỏ — chậu giống mẫu",
+    "price": 160000,
+    "stock": 34,
+    "size": "Chậu đường kính 18 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 68,
+    "speciesId": 68,
+    "speciesName": "Đuôi công hồng (Calathea roseopicta)",
+    "name": "Đuôi công hồng — chậu giống mẫu",
+    "price": 160000,
+    "stock": 41,
+    "size": "Chậu đường kính 12 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 69,
+    "speciesId": 69,
+    "speciesName": "Đuôi công lá tròn (Calathea orbifolia)",
+    "name": "Đuôi công lá tròn — chậu giống mẫu",
+    "price": 200000,
+    "stock": 48,
+    "size": "Chậu đường kính 14 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 70,
+    "speciesId": 70,
+    "speciesName": "Đa búp đỏ (Ficus elastica)",
+    "name": "Đa búp đỏ — chậu giống mẫu",
+    "price": 180000,
+    "stock": 55,
+    "size": "Chậu đường kính 16 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 71,
+    "speciesId": 71,
+    "speciesName": "Vạn tuế (Cycas revoluta)",
+    "name": "Vạn tuế — chậu giống mẫu",
+    "price": 300000,
+    "stock": 62,
+    "size": "Chậu đường kính 18 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 72,
+    "speciesId": 72,
+    "speciesName": "Ngũ gia bì theo nhóm (Schefflera spp. (nhãn mô hình))",
+    "name": "Ngũ gia bì theo nhóm — chậu giống mẫu",
+    "price": 130000,
+    "stock": 19,
+    "size": "Chậu đường kính 12 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 73,
+    "speciesId": 73,
+    "speciesName": "Trầu bà bạc (Scindapsus pictus)",
+    "name": "Trầu bà bạc — chậu giống mẫu",
+    "price": 95000,
+    "stock": 26,
+    "size": "Chậu đường kính 14 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 74,
+    "speciesId": 74,
+    "speciesName": "Lưỡi hổ theo nhóm (Sansevieria spp. (nhãn viết Sanseviera))",
+    "name": "Lưỡi hổ theo nhóm — chậu giống mẫu",
+    "price": 100000,
+    "stock": 33,
+    "size": "Chậu đường kính 16 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 75,
+    "speciesId": 75,
+    "speciesName": "Trúc bách hợp (Dracaena reflexa)",
+    "name": "Trúc bách hợp — chậu giống mẫu",
+    "price": 150000,
+    "stock": 40,
+    "size": "Chậu đường kính 18 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 76,
+    "speciesId": 76,
+    "speciesName": "Lan chi (Chlorophytum comosum)",
+    "name": "Lan chi — chậu giống mẫu",
+    "price": 55000,
+    "stock": 47,
+    "size": "Chậu đường kính 12 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 77,
+    "speciesId": 77,
+    "speciesName": "Dương xỉ sừng hươu (Platycerium bifurcatum)",
+    "name": "Dương xỉ sừng hươu — chậu giống mẫu",
+    "price": 180000,
+    "stock": 54,
+    "size": "Chậu đường kính 14 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 78,
+    "speciesId": 78,
+    "speciesName": "Sen đá chuỗi ngọc (Senecio rowleyanus)",
+    "name": "Sen đá chuỗi ngọc — chậu giống mẫu",
+    "price": 80000,
+    "stock": 61,
+    "size": "Chậu đường kính 16 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 79,
+    "speciesId": 79,
+    "speciesName": "Trầu bà lỗ (Monstera adansonii)",
+    "name": "Trầu bà lỗ — chậu giống mẫu",
+    "price": 100000,
+    "stock": 18,
+    "size": "Chậu đường kính 18 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 80,
+    "speciesId": 80,
+    "speciesName": "Trầu bà thanh xuân (Philodendron bipinnatifidum)",
+    "name": "Trầu bà thanh xuân — chậu giống mẫu",
+    "price": 240000,
+    "stock": 25,
+    "size": "Chậu đường kính 12 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 81,
+    "speciesId": 81,
+    "speciesName": "Hoa tulip (Tulipa spp.)",
+    "name": "Hoa tulip — chậu giống mẫu",
+    "price": 100000,
+    "stock": 32,
+    "size": "Chậu đường kính 14 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 82,
+    "speciesId": 82,
+    "speciesName": "Cây bẫy kẹp (Dionaea muscipula)",
+    "name": "Cây bẫy kẹp — chậu giống mẫu",
+    "price": 120000,
+    "stock": 39,
+    "size": "Chậu đường kính 16 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 83,
+    "speciesId": 83,
+    "speciesName": "Trường sinh dưa hấu (Peperomia argyreia)",
+    "name": "Trường sinh dưa hấu — chậu giống mẫu",
+    "price": 110000,
+    "stock": 46,
+    "size": "Chậu đường kính 18 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 84,
+    "speciesId": 84,
+    "speciesName": "Si cảnh (Ficus benjamina)",
+    "name": "Si cảnh — chậu giống mẫu",
+    "price": 160000,
+    "stock": 53,
+    "size": "Chậu đường kính 12 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 85,
+    "speciesId": 85,
+    "speciesName": "Thiên điểu trắng (Strelitzia nicolai)",
+    "name": "Thiên điểu trắng — chậu giống mẫu",
+    "price": 300000,
+    "stock": 60,
+    "size": "Chậu đường kính 14 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 86,
+    "speciesId": 86,
+    "speciesName": "Tùng la hán (Podocarpus macrophyllus)",
+    "name": "Tùng la hán — chậu giống mẫu",
+    "price": 250000,
+    "stock": 17,
+    "size": "Chậu đường kính 16 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 87,
+    "speciesId": 87,
+    "speciesName": "Yucca cảnh (Yucca spp.)",
+    "name": "Yucca cảnh — chậu giống mẫu",
+    "price": 200000,
+    "stock": 24,
+    "size": "Chậu đường kính 18 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 88,
+    "speciesId": 88,
+    "speciesName": "Kim tiền (Zamioculcas zamiifolia)",
+    "name": "Kim tiền — chậu giống mẫu",
+    "price": 150000,
+    "stock": 31,
+    "size": "Chậu đường kính 12 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 89,
+    "speciesId": 89,
+    "speciesName": "Sen đá móng rồng (Haworthiopsis attenuata)",
+    "name": "Sen đá móng rồng — chậu giống mẫu",
+    "price": 60000,
+    "stock": 38,
+    "size": "Chậu đường kính 14 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  },
+  {
+    "id": 90,
+    "speciesId": 90,
+    "speciesName": "Cây ngựa vằn Aphelandra (Aphelandra squarrosa)",
+    "name": "Cây ngựa vằn Aphelandra — chậu giống mẫu",
+    "price": 150000,
+    "stock": 45,
+    "size": "Chậu đường kính 16 cm",
+    "leafCondition": "Cây giống mẫu, chưa có ảnh sản phẩm thật"
+  }
+]

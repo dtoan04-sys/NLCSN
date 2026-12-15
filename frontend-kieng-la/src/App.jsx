@@ -64,7 +64,7 @@ function MainApp({ isAuthOpen, setIsAuthOpen }) {
   const [activeCategory, setActiveCategory] = useState('all');
   const [activeSpeciesFilter, setActiveSpeciesFilter] = useState(null);
   const [searchKeyword, setSearchKeyword] = useState('');
-  const { user, isAuthenticated } = useAuth();
+  const { user, isAuthenticated, logout } = useAuth();
 
   // Modals state
   const [isAiModalOpen, setIsAiModalOpen] = useState(false);
@@ -318,6 +318,11 @@ function MainApp({ isAuthOpen, setIsAuthOpen }) {
         <AdminDashboardPage
           onBackToStore={() => handleNavigate('home')}
           onSelectProduct={handleSelectProduct}
+          onSignIn={() => {
+            logout();
+            handleNavigate('home');
+            setIsAuthOpen(true);
+          }}
         />
       </div>
     );

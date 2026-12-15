@@ -10,11 +10,39 @@ const ORDER_STEPS = [
   { key: 'COMPLETED', label: 'Đã hoàn thành', icon: 'task_alt' }
 ];
 
+function normalizeStatus(status) {
+  return String(status || 'Chờ xử lý').trim();
+}
+
+function isCancelledStatus(status) {
+  const s = normalizeStatus(status).toLowerCase();
+  return s === 'đã hủy' || s === 'da_huy' || s === 'dahuy' || s === 'hủy' || s === 'cancelled' || s === 'canceled';
+}
+
+function isCompletedStatus(status) {
+  const s = normalizeStatus(status).toLowerCase();
+  return s === 'đã giao hàng' || s === 'đã hoàn thành' || s === 'da_giao' || s === 'hoan_thanh' || s === 'hoanthanh' || s === 'đã giao';
+}
+
+function isShippingStatus(status) {
+  const s = normalizeStatus(status).toLowerCase();
+  return s === 'đang giao' || s === 'đang giao hàng' || s === 'dang_giao';
+}
+
+function isConfirmedStatus(status) {
+  const s = normalizeStatus(status).toLowerCase();
+  return s === 'đã xác nhận' || s === 'da_xac_nhan';
+}
+
+function canCustomerCancel(status) {
+  const s = normalizeStatus(status).toLowerCase();
+  return s === 'chờ xử lý' || s === 'cho_xac_nhan';
+}
+
 function getStepIndex(status) {
-  const s = (status || '').toLowerCase();
-  if (s.includes('hủy') || s.includes('huy')) return -1;
-  if (s.includes('hoàn thành') || s.includes('hoan thanh')) return 2;
-  if (s.includes('đang giao') || s.includes('dang giao')) return 1;
+  if (isCancelledStatus(status)) return -1;
+  if (isCompletedStatus(status)) return 2;
+  if (isShippingStatus(status)) return 1;
   return 0;
 }
 
@@ -77,6 +105,9 @@ export default function UserOrdersModal({ isOpen, onClose, onNavigateShopping })
         fetchOrders();
       } else {
         const data = await res.json().catch(() => ({}));
+        if (res.status === 409) {
+          fetchOrders();
+        }
         showToast(`❌ ${data.detail || 'Không thể hủy đơn hàng này!'}`);
       }
     } catch (err) {
@@ -191,10 +222,10 @@ th{background:#f3f4f6;padding:8px;text-align:left;border-bottom:2px solid #d1d5d
 
   const filteredOrders = orders.filter((o) => {
     const st = o.TrangThaiDonHang || o.TRANGTHAIDONHANG || o.status || 'Chờ xử lý';
-    if (activeFilter === 'CHO_XU_LY') return st === 'Chờ xử lý' || st === 'CHO_XAC_NHAN';
-    if (activeFilter === 'DANG_GIAO') return st === 'Đang giao hàng';
-    if (activeFilter === 'HOAN_THANH') return st === 'Đã hoàn thành';
-    if (activeFilter === 'DA_HUY') return st === 'Đã hủy';
+    if (activeFilter === 'CHO_XU_LY') return canCustomerCancel(st) || isConfirmedStatus(st);
+    if (activeFilter === 'DANG_GIAO') return isShippingStatus(st);
+    if (activeFilter === 'HOAN_THANH') return isCompletedStatus(st);
+    if (activeFilter === 'DA_HUY') return isCancelledStatus(st);
     return true;
   });
 
@@ -392,7 +423,7 @@ th{background:#f3f4f6;padding:8px;text-align:left;border-bottom:2px solid #d1d5d
                   const total = Number(order.TongTien || order.TONGTIEN || order.totalAmount || 0);
                   const dateStr = order.NgayDatHang || order.NGAYDATHANG || order.createdAt;
                   const itemsList = order.ChiTiet || order.items || [];
-                  const canCancel = status === 'Chờ xử lý' || status === 'CHO_XAC_NHAN';
+                  const canCancel = canCustomerCancel(status);
                   const stepIdx = getStepIndex(status);
 
                   return (
@@ -413,12 +444,14 @@ th{background:#f3f4f6;padding:8px;text-align:left;border-bottom:2px solid #d1d5d
 
                         <span
                           className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
-                            status === 'Đã hoàn thành'
+                            isCompletedStatus(status)
                               ? 'bg-emerald-100 text-emerald-800'
-                              : status === 'Đang giao hàng'
+                              : isShippingStatus(status)
                               ? 'bg-blue-100 text-blue-800'
-                              : status === 'Đã hủy'
+                              : isCancelledStatus(status)
                               ? 'bg-red-100 text-red-800'
+                              : isConfirmedStatus(status)
+                              ? 'bg-indigo-100 text-indigo-800'
                               : 'bg-amber-100 text-amber-800'
                           }`}
                         >

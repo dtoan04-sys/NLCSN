@@ -1,37 +1,114 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { getPlantImage, handleImgError } from '../utils/plantAssets';
 import { useCart } from '../context/CartContext';
 import { apiFetch, getApiBaseUrl } from '../config';
 import ImageUpload from '../components/ImageUpload';
 import MultiImageUpload from '../components/MultiImageUpload';
+import FinancialChart from '../components/FinancialChart';
+import CashFlowDashboard from './CashFlowDashboard';
 
-export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
-  const [activeTab, setActiveTab] = useState('overview'); // overview, orders, products, species, vouchers, users, ai_logs
-  const [stats, setStats] = useState({
-    tong_doanh_thu: 0,
-    doanh_thu_ky_truoc: 0,
-    tang_truong_phan_tram: 0,
-    tong_don_hang: 0,
-    don_hoan_thanh: 0,
-    don_da_huy: 0,
-    ty_le_huy: 0,
-    tong_khach_hang: 0,
-    so_san_pham: 0,
-    tong_ton_kho: 0,
-    tong_luot_quet: 0,
-    doanh_thu_theo_thoi_gian: [],
-    don_hang_theo_trang_thai: [],
-    top_san_pham_ban_chay: [],
-    san_pham_sap_het: [],
-    don_hang_gan_day: [],
-    quet_ai_gan_day: []
-  });
+const revenueBars = [{ key: 'revenue', label: 'Doanh thu', color: '#059669' }];
+const ordersLine = { key: 'orders', label: 'Số đơn', color: '#d97706' };
+
+function toRevenueChartRow({ label, doanh_thu, so_don }) {
+  const [year, month, day] = String(label).split('-');
+  return {
+    selectionKey: /^\d{4}(?:-\d{2}(?:-\d{2})?)?$/.test(label) ? label : null,
+    label: day ? `${day}/${month}/${year}` : month ? `${month}/${year}` : year,
+    axisLabel: day ? `${day}/${month}` : month ? `${month}/${year}` : year,
+    revenue: Number(doanh_thu) || 0,
+    orders: Number(so_don) || 0,
+  };
+}
+
+function periodDateRange(period) {
+  const [year, month, day] = period.split('-');
+  if (day) return [period, period];
+  if (!month) return [`${year}-01-01`, `${year}-12-31`];
+  const lastDay = new Date(`${period}-01T00:00:00Z`);
+  lastDay.setUTCMonth(lastDay.getUTCMonth() + 1, 0);
+  return [`${period}-01`, `${period}-${lastDay.getUTCDate()}`];
+}
+
+function normalizeOrderStatus(status) {
+  return String(status || 'Chờ xử lý').trim().toLowerCase();
+}
+
+function isCancelledOrderStatus(status) {
+  const s = normalizeOrderStatus(status);
+  return s === 'đã hủy' || s === 'da_huy' || s === 'dahuy' || s === 'hủy' || s === 'cancelled' || s === 'canceled';
+}
+
+function isCompletedOrderStatus(status) {
+  const s = normalizeOrderStatus(status);
+  return s === 'đã giao hàng' || s === 'đã hoàn thành' || s === 'da_giao' || s === 'hoan_thanh' || s === 'hoanthanh' || s === 'đã giao';
+}
+
+function isShippingOrderStatus(status) {
+  const s = normalizeOrderStatus(status);
+  return s === 'đang giao' || s === 'đang giao hàng' || s === 'dang_giao';
+}
+
+function isConfirmedOrderStatus(status) {
+  const s = normalizeOrderStatus(status);
+  return s === 'đã xác nhận' || s === 'da_xac_nhan';
+}
+
+function isTerminalOrderStatus(status) {
+  return isCompletedOrderStatus(status) || isCancelledOrderStatus(status);
+}
+
+function getAdminNextTransitions(status) {
+  const s = normalizeOrderStatus(status);
+  if (s === 'chờ xử lý' || s === 'cho_xac_nhan') {
+    return [
+      { value: 'Đã xác nhận', label: 'Đã xác nhận' },
+      { value: 'Đã hủy', label: 'Đã hủy' }
+    ];
+  }
+  if (isConfirmedOrderStatus(status)) {
+    return [
+      { value: 'Đang giao hàng', label: 'Đang giao hàng' },
+      { value: 'Đã hủy', label: 'Đã hủy' }
+    ];
+  }
+  if (isShippingOrderStatus(status)) {
+    return [
+      { value: 'Đã giao hàng', label: 'Đã giao hàng' }
+    ];
+  }
+  return [];
+}
+
+function getOrderStatusBadgeClass(status) {
+  if (isCompletedOrderStatus(status)) return 'bg-emerald-100 text-emerald-800';
+  if (isShippingOrderStatus(status)) return 'bg-blue-100 text-blue-800';
+  if (isCancelledOrderStatus(status)) return 'bg-red-100 text-red-800';
+  if (isConfirmedOrderStatus(status)) return 'bg-indigo-100 text-indigo-800';
+  return 'bg-amber-100 text-amber-800';
+}
+
+async function loadDashboardData(path) {
+  const response = await apiFetch(path);
+  if (!response.ok) throw response;
+  return response.json();
+}
+
+export default function AdminDashboardPage({ onBackToStore, onSelectProduct, onSignIn }) {
+  const [activeTab, setActiveTab] = useState('overview');
+  const [stats, setStats] = useState(null);
+  const [statsError, setStatsError] = useState(null);
+  const [syncError, setSyncError] = useState(null);
+  const [hasLoadedLists, setHasLoadedLists] = useState(false);
+  const syncRequestId = useRef(0);
 
   // Bộ lọc thống kê doanh thu (Tab Overview)
   const [statsFromDate, setStatsFromDate] = useState('');
   const [statsToDate, setStatsToDate] = useState('');
   const [statsGroupBy, setStatsGroupBy] = useState('day'); // day | month | year
   const [isExportingCsv, setIsExportingCsv] = useState(false);
+  const [statusPeriod, setStatusPeriod] = useState(null);
+  const statsRequestId = useRef(0);
 
   const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
@@ -127,95 +204,95 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
 
   // Load live stats with filter
   const fetchStats = async (fromVal = statsFromDate, toVal = statsToDate, groupVal = statsGroupBy) => {
+    const requestId = ++statsRequestId.current;
     try {
       const qs = buildStatsQuery(fromVal, toVal, groupVal);
-      const resStats = await apiFetch(`/api/admin/thong-ke${qs}`);
-      if (resStats.ok) {
-        const data = await resStats.json();
-        setStats((prev) => ({
-          ...prev,
-          ...data,
-          doanh_thu_theo_thoi_gian: Array.isArray(data.doanh_thu_theo_thoi_gian) ? data.doanh_thu_theo_thoi_gian : [],
-          don_hang_theo_trang_thai: Array.isArray(data.don_hang_theo_trang_thai) ? data.don_hang_theo_trang_thai : [],
-          top_san_pham_ban_chay: Array.isArray(data.top_san_pham_ban_chay) ? data.top_san_pham_ban_chay : [],
-          san_pham_sap_het: Array.isArray(data.san_pham_sap_het) ? data.san_pham_sap_het : [],
-          don_hang_gan_day: Array.isArray(data.don_hang_gan_day) ? data.don_hang_gan_day : [],
-          quet_ai_gan_day: Array.isArray(data.quet_ai_gan_day) ? data.quet_ai_gan_day : []
-        }));
-      }
-    } catch (err) {
-      console.log('Admin stats sync notice:', err);
+      const data = await loadDashboardData(`/api/admin/thong-ke${qs}`);
+      if (requestId !== statsRequestId.current) return;
+      setStats({
+        ...data,
+        query: qs,
+        doanh_thu_theo_thoi_gian: Array.isArray(data.doanh_thu_theo_thoi_gian) ? data.doanh_thu_theo_thoi_gian : [],
+        don_hang_theo_trang_thai: Array.isArray(data.don_hang_theo_trang_thai) ? data.don_hang_theo_trang_thai : [],
+        top_san_pham_ban_chay: Array.isArray(data.top_san_pham_ban_chay) ? data.top_san_pham_ban_chay : [],
+        san_pham_sap_het: Array.isArray(data.san_pham_sap_het) ? data.san_pham_sap_het : [],
+        don_hang_gan_day: Array.isArray(data.don_hang_gan_day) ? data.don_hang_gan_day : [],
+        quet_ai_gan_day: Array.isArray(data.quet_ai_gan_day) ? data.quet_ai_gan_day : []
+      });
+      setStatsError(null);
+    } catch (error) {
+      if (requestId === statsRequestId.current) setStatsError(error.status ?? 0);
     }
   };
 
+  async function selectStatusPeriod(row) {
+    if (statusPeriod?.key === row.selectionKey && !statusPeriod.error) return;
+    const [periodStart, periodEnd] = periodDateRange(row.selectionKey);
+    const from = statsFromDate > periodStart ? statsFromDate : periodStart;
+    const to = statsToDate && statsToDate < periodEnd ? statsToDate : periodEnd;
+    if (from > to) return;
+
+    const pending = { key: row.selectionKey, label: row.label, distribution: null, error: false };
+    setStatusPeriod(pending);
+    try {
+      const response = await apiFetch(`/api/admin/thong-ke${buildStatsQuery(from, to, statsGroupBy)}`);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const { don_hang_theo_trang_thai: distribution } = await response.json();
+      if (!Array.isArray(distribution)) throw new Error('Thiếu dữ liệu trạng thái đơn hàng');
+      setStatusPeriod((current) => current === pending ? { ...pending, distribution } : current);
+    } catch {
+      setStatusPeriod((current) => current === pending ? { ...pending, error: true } : current);
+    }
+  }
+
   // Load live data from Backend API
-  const fetchAllData = async () => {
+  const fetchLists = async () => {
+    const requestId = ++syncRequestId.current;
     setIsLoading(true);
     try {
-      // 1. Thống kê (kèm bộ lọc thời gian & nhóm)
-      await fetchStats(statsFromDate, statsToDate, statsGroupBy);
+      const [productData, orderData, userData, logs, species, voucherData] = await Promise.all([
+        loadDashboardData('/api/san-pham'),
+        loadDashboardData('/api/admin/don-hang'),
+        loadDashboardData('/api/admin/nguoi-dung'),
+        loadDashboardData('/api/admin/ai-logs'),
+        loadDashboardData('/api/loai-cay'),
+        loadDashboardData('/api/admin/giam-gia')
+      ]);
+      if (requestId !== syncRequestId.current) return;
+      setProducts(productData);
+      setOrders(orderData);
+      setUsers(userData);
+      setAiLogs(logs);
+      setSpeciesList(species);
+      setVouchers(voucherData);
+      setHasLoadedLists(true);
+      setSyncError(null);
 
-      // 2. Sản phẩm
-      const resSp = await apiFetch('/api/san-pham');
-      if (resSp.ok) {
-        const data = await resSp.json();
-        setProducts(data);
+      const [feedback, learning] = await Promise.allSettled([
+        loadDashboardData('/api/admin/ai-feedback'),
+        loadDashboardData('/api/admin/online-learning/status')
+      ]);
+      if (requestId !== syncRequestId.current) return;
+      if (feedback.status === 'fulfilled') {
+        setAiFeedback(feedback.value.items || []);
+        setAiFeedbackStats(feedback.value.stats || null);
       }
-
-      // 3. Đơn hàng
-      const resOrders = await apiFetch('/api/admin/don-hang');
-      if (resOrders.ok) {
-        const data = await resOrders.json();
-        setOrders(data);
-      }
-
-      // 4. Tài khoản người dùng & nhân viên
-      const resUsers = await apiFetch('/api/admin/nguoi-dung');
-      if (resUsers.ok) {
-        const data = await resUsers.json();
-        setUsers(data);
-      }
-
-      // 5. AI Logs & Offline Feedback Queue
-      const resLogs = await apiFetch('/api/admin/ai-logs');
-      if (resLogs.ok) {
-        const data = await resLogs.json();
-        setAiLogs(data);
-      }
-      const resFeedback = await apiFetch('/api/admin/ai-feedback');
-      if (resFeedback.ok) {
-        const fbData = await resFeedback.json();
-        setAiFeedback(fbData.items || []);
-        setAiFeedbackStats(fbData.stats || null);
-      }
-      const resOnlineLearning = await apiFetch('/api/admin/online-learning/status');
-      if (resOnlineLearning.ok) {
-        const olData = await resOnlineLearning.json();
-        setOnlineLearningStatus(olData);
-      }
-
-      // 6. Loài cây
-      const resSpecies = await apiFetch('/api/loai-cay');
-      if (resSpecies.ok) {
-        const data = await resSpecies.json();
-        setSpeciesList(data);
-      }
-
-      // 7. Mã giảm giá (CHUONG_TRINH_GIAM_GIA)
-      const resVouchers = await apiFetch('/api/admin/giam-gia');
-      if (resVouchers.ok) {
-        const data = await resVouchers.json();
-        setVouchers(data);
-      }
-    } catch (err) {
-      console.log('Admin live sync notice:', err);
+      if (learning.status === 'fulfilled') setOnlineLearningStatus(learning.value);
+    } catch (error) {
+      if (requestId === syncRequestId.current) setSyncError(error.status ?? 0);
     } finally {
-      setIsLoading(false);
+      if (requestId === syncRequestId.current) setIsLoading(false);
     }
+  };
+
+  const fetchAllData = () => {
+    setStatusPeriod(null);
+    fetchStats();
+    fetchLists();
   };
 
   useEffect(() => {
-    fetchAllData();
+    fetchLists();
   }, []);
 
   // Re-fetch stats when date range or groupBy changes
@@ -225,6 +302,7 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
 
   // Quick date preset helper
   const applyDatePreset = (preset) => {
+    setStatusPeriod(null);
     const today = new Date();
     const fmt = (d) => d.toISOString().slice(0, 10);
     if (preset === 'all') {
@@ -299,7 +377,7 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
       lines.push(['Đơn hoàn thành', Number(stats.don_hoan_thanh || 0)].map(esc).join(','));
       lines.push(['Đơn đã hủy', Number(stats.don_da_huy || 0)].map(esc).join(','));
       lines.push(['Tỷ lệ hủy (%)', Number(stats.ty_le_huy || 0)].map(esc).join(','));
-      lines.push(['Tổng khách hàng', Number(stats.tong_khach_hang ?? users.length ?? 0)].map(esc).join(','));
+      lines.push(['Tổng khách hàng', stats.tong_khach_hang ?? customerCount ?? 'Chưa tải được dữ liệu'].map(esc).join(','));
       lines.push(['Tổng lượt quét AI', Number(stats.tong_luot_quet || 0)].map(esc).join(','));
       lines.push('');
       lines.push(['DOANH THU THEO THỜI GIAN', 'Doanh thu (VNĐ)', 'Số đơn'].map(esc).join(','));
@@ -377,6 +455,16 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
         fetchAllData();
       } else {
         const err = await res.json().catch(() => ({}));
+        if (res.status === 409) {
+          fetchAllData();
+          const detail = String(err.detail || '');
+          const isCancelledConflict = detail.toLowerCase().includes('hủy');
+          const conflictMessage = isCancelledConflict
+            ? 'Đơn đã bị hủy. Vui lòng kiểm tra lại trạng thái.'
+            : detail || 'Đơn đã bị hủy. Vui lòng kiểm tra lại trạng thái.';
+          showToast(`⚠️ ${conflictMessage}`);
+          return;
+        }
         showToast(`❌ ${err.detail || 'Không thể cập nhật trạng thái đơn hàng'}`);
       }
     } catch (e) {
@@ -623,7 +711,11 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
     const q = orderSearch.trim().toLowerCase();
     return orders.filter((o) => {
       const status = o.TRANGTHAIDONHANG || o.TrangThaiDonHang || o.trangthaidonhang || 'Chờ xử lý';
-      const matchStatus = orderFilter === 'all' || status === orderFilter;
+      const matchStatus =
+        orderFilter === 'all' ||
+        status === orderFilter ||
+        (orderFilter === 'Đang giao hàng' && isShippingOrderStatus(status)) ||
+        (orderFilter === 'Đã hoàn thành' && isCompletedOrderStatus(status));
       if (!matchStatus) return false;
       if (!q) return true;
       const idStr = String(o.MADONHANG || o.MaDonHang || o.madonhang || '');
@@ -910,6 +1002,15 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
     });
   }, [users, userSearch, userRoleFilter, userStatusFilter]);
 
+  const sessionError = [statsError, syncError].find((status) => status === 401 || status === 403);
+  const loadError = sessionError ?? (activeTab === 'overview' ? statsError : syncError);
+  const hasLoadError = loadError !== null && (activeTab !== 'cash_flow' || sessionError != null);
+  const showCounts = hasLoadedLists && syncError === null && sessionError == null;
+  const customerCount = showCounts ? users.filter((user) => (user.VaiTro || user.vaitro) === 'KhachHang').length : null;
+  const showActiveTab = !hasLoadError && (
+    activeTab === 'overview' ? stats !== null : activeTab === 'cash_flow' || showCounts
+  );
+
   return (
     <div className="min-h-screen bg-[#f4f7f4] flex text-gray-800 font-['Plus_Jakarta_Sans']">
       {/* 1. SIDEBAR */}
@@ -945,6 +1046,19 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
             </button>
 
             <button
+              type="button"
+              onClick={() => setActiveTab('cash_flow')}
+              className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl transition-all ${
+                activeTab === 'cash_flow'
+                  ? 'bg-emerald-600 text-white font-bold shadow-md shadow-emerald-900/40'
+                  : 'text-emerald-100/70 hover:bg-emerald-900/40 hover:text-white'
+              }`}
+            >
+              <span aria-hidden="true" className="material-symbols-outlined text-lg">account_balance_wallet</span>
+              <span>Dòng tiền</span>
+            </button>
+
+            <button
               onClick={() => setActiveTab('products')}
               className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl transition-all ${
                 activeTab === 'products'
@@ -955,7 +1069,7 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
               <span className="material-symbols-outlined text-lg">potted_plant</span>
               <span>Quản lý chậu cây</span>
               <span className="ml-auto bg-emerald-950/60 text-emerald-300 px-2 py-0.5 rounded-full text-[10px] font-bold">
-                {products.length}
+                {showCounts ? products.length : '–'}
               </span>
             </button>
 
@@ -970,7 +1084,7 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
               <span className="material-symbols-outlined text-lg">local_mall</span>
               <span>Đơn hàng</span>
               <span className="ml-auto bg-amber-400/20 text-amber-300 px-2 py-0.5 rounded-full text-[10px] font-bold">
-                {orders.length}
+                {showCounts ? orders.length : '–'}
               </span>
             </button>
 
@@ -985,7 +1099,7 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
               <span className="material-symbols-outlined text-lg">manage_accounts</span>
               <span>Tài khoản &amp; Phân quyền</span>
               <span className="ml-auto bg-blue-400/20 text-blue-300 px-2 py-0.5 rounded-full text-[10px] font-bold">
-                {users.length}
+                {showCounts ? users.length : '–'}
               </span>
             </button>
 
@@ -1027,7 +1141,7 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
               <span className="material-symbols-outlined text-lg">confirmation_number</span>
               <span>Mã giảm giá (Voucher)</span>
               <span className="ml-auto bg-amber-400/20 text-amber-300 px-2 py-0.5 rounded-full text-[10px] font-bold">
-                {vouchers.length}
+                {showCounts ? vouchers.length : '–'}
               </span>
             </button>
           </nav>
@@ -1050,8 +1164,8 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
             <div className="overflow-hidden">
               <span className="text-xs font-bold text-white block truncate">Admin Quản trị</span>
               <span className="text-[10px] text-emerald-400 flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                SQL Server Live
+                {showCounts && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>}
+                {showCounts ? 'Đã tải dữ liệu' : isLoading ? 'Đang tải dữ liệu' : 'Chưa tải được dữ liệu'}
               </span>
             </div>
           </div>
@@ -1072,6 +1186,7 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
             <div>
               <h1 className="text-lg font-black text-gray-900 tracking-tight">
                 {activeTab === 'overview' && 'Bảng Điều Khiển & Chỉ Số KPI'}
+                {activeTab === 'cash_flow' && 'Dashboard dòng tiền'}
                 {activeTab === 'products' && 'Quản Lý Danh Mục Chậu Cây'}
                 {activeTab === 'orders' && 'Quản Lý Đơn Hàng & Vận Chuyển'}
                 {activeTab === 'users' && 'Quản Lý Tài Khoản & Phân Quyền (Admin / Khách hàng)'}
@@ -1080,7 +1195,7 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
                 {activeTab === 'vouchers' && 'Quản Lý Mã Giảm Giá & Khuyến Mãi'}
               </h1>
               <span className="text-xs text-gray-500 font-medium hidden sm:inline">
-                Hệ thống đồng bộ dữ liệu thời gian thực với SQL Server (CayKiengLa)
+                {activeTab === 'cash_flow' ? 'Báo cáo minh họa' : 'Hệ thống đồng bộ dữ liệu thời gian thực với SQL Server (CayKiengLa)'}
               </span>
             </div>
           </div>
@@ -1111,6 +1226,7 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
         >
           {[
             { id: 'overview', label: 'Tổng quan', icon: 'dashboard' },
+            { id: 'cash_flow', label: 'Dòng tiền', icon: 'account_balance_wallet' },
             { id: 'orders', label: 'Đơn hàng', icon: 'local_mall', badge: orders.length },
             { id: 'products', label: 'Chậu cây', icon: 'potted_plant', badge: products.length },
             { id: 'species', label: 'Loài cây', icon: 'menu_book', badge: botanicalSpecies.length },
@@ -1132,7 +1248,7 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
               >
                 <span className="material-symbols-outlined text-base">{tab.icon}</span>
                 <span>{tab.label}</span>
-                {typeof tab.badge === 'number' && (
+                {showCounts && typeof tab.badge === 'number' && (
                   <span
                     className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold ${
                       isActive ? 'bg-emerald-500/30 text-emerald-200' : 'bg-white text-gray-600'
@@ -1148,10 +1264,37 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
 
         {/* Content Body */}
         <main className="p-4 sm:p-8 space-y-8 flex-1">
+          {hasLoadError && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
+              <p role="alert" className="font-semibold">
+                {loadError === 401 && 'Phiên đăng nhập đã hết hạn hoặc không hợp lệ. Đăng nhập lại để tải dữ liệu quản trị.'}
+                {loadError === 403 && 'Tài khoản hiện tại không có quyền xem dữ liệu quản trị.'}
+                {loadError === 400 && activeTab === 'overview' && 'Khoảng ngày đã chọn không hợp lệ.'}
+                {loadError !== 401 && loadError !== 403 && (loadError !== 400 || activeTab !== 'overview') &&
+                  'Không tải được dữ liệu quản trị. Hãy bấm Đồng bộ để thử lại.'}
+              </p>
+              {sessionError != null && (
+                <button type="button" onClick={onSignIn} className="mt-3 rounded-xl bg-[#012d1d] px-4 py-2 font-bold text-white">
+                  {sessionError === 403 ? 'Đổi tài khoản' : 'Đăng nhập lại'}
+                </button>
+              )}
+              {loadError === 400 && activeTab === 'overview' && (
+                <button type="button" onClick={() => applyDatePreset('all')} className="mt-3 rounded-xl bg-[#012d1d] px-4 py-2 font-bold text-white">
+                  Xóa bộ lọc ngày
+                </button>
+              )}
+            </div>
+          )}
+          {!hasLoadError && !showActiveTab && (
+            <p className="text-sm font-medium text-gray-600">Đang tải dữ liệu quản trị…</p>
+          )}
+
+          {showActiveTab && activeTab === 'cash_flow' && <CashFlowDashboard />}
+
           {/* ======================================================== */}
           {/* TAB 1: OVERVIEW / DASHBOARD & THỐNG KÊ DOANH THU */}
           {/* ======================================================== */}
-          {activeTab === 'overview' && (() => {
+          {showActiveTab && activeTab === 'overview' && (() => {
             const totalRevenue = Number(stats.tong_doanh_thu ?? 0);
             const prevRevenue = Number(stats.doanh_thu_ky_truoc ?? 0);
             const growthPct = Number(stats.tang_truong_phan_tram ?? 0);
@@ -1159,30 +1302,15 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
             const completedOrders = Number(stats.don_hoan_thanh ?? 0);
             const cancelledOrders = Number(stats.don_da_huy ?? 0);
             const cancelRate = Number(stats.ty_le_huy ?? (totalOrders > 0 ? (cancelledOrders / totalOrders) * 100 : 0));
-            const totalCustomers = Number(
-              stats.tong_khach_hang ?? users.filter((u) => (u.VaiTro || u.vaitro) === 'KhachHang').length ?? users.length ?? 0
-            );
+            const totalCustomers = stats.tong_khach_hang ?? customerCount;
             const totalScans = Number(stats.tong_luot_quet ?? 0);
 
-            const timeSeries = Array.isArray(stats.doanh_thu_theo_thoi_gian) ? stats.doanh_thu_theo_thoi_gian : [];
-            const statusDist = Array.isArray(stats.don_hang_theo_trang_thai) ? stats.don_hang_theo_trang_thai : [];
+            const timeSeries = stats.doanh_thu_theo_thoi_gian.map(toRevenueChartRow);
+            const statusDist = statusPeriod ? statusPeriod.distribution ?? [] : stats.don_hang_theo_trang_thai;
             const topProducts = Array.isArray(stats.top_san_pham_ban_chay) ? stats.top_san_pham_ban_chay : [];
             const lowStockItems = Array.isArray(stats.san_pham_sap_het) ? stats.san_pham_sap_het : [];
 
-            const maxRev = Math.max(...timeSeries.map((d) => Number(d.doanh_thu || 0)), 1);
-            const maxOrd = Math.max(...timeSeries.map((d) => Number(d.so_don || 0)), 1);
-            const totalStatusCount = Math.max(
-              statusDist.reduce((acc, item) => acc + Number(item.so_luong || 0), 0),
-              1
-            );
-
-            const formatShortVnd = (val) => {
-              const n = Number(val || 0);
-              if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(1)}tỷ`;
-              if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}tr`;
-              if (n >= 1_000) return `${Math.round(n / 1_000)}k`;
-              return `${n}`;
-            };
+            const totalStatusCount = statusDist.reduce((acc, item) => acc + Number(item.so_luong || 0), 0);
 
             const getStatusBarColor = (stName) => {
               const s = String(stName || '').toLowerCase();
@@ -1191,26 +1319,6 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
               if (s.includes('hủy')) return { bar: 'bg-rose-500', pill: 'bg-rose-50 text-rose-700' };
               return { bar: 'bg-amber-500', pill: 'bg-amber-50 text-amber-700' };
             };
-
-            // SVG geometry for Revenue + Orders Chart
-            const chartW = Math.max(560, timeSeries.length * 64);
-            const chartH = 230;
-            const padL = 54;
-            const padR = 24;
-            const padT = 20;
-            const padB = 42;
-            const plotW = chartW - padL - padR;
-            const plotH = chartH - padT - padB;
-            const stepX = timeSeries.length > 0 ? plotW / timeSeries.length : plotW;
-            const barW = Math.min(34, Math.max(14, stepX * 0.52));
-
-            const orderLinePoints = timeSeries
-              .map((d, idx) => {
-                const cx = padL + idx * stepX + stepX / 2;
-                const cy = padT + plotH - (Number(d.so_don || 0) / maxOrd) * (plotH * 0.85);
-                return `${cx.toFixed(1)},${cy.toFixed(1)}`;
-              })
-              .join(' ');
 
             return (
               <div className="space-y-6">
@@ -1223,7 +1331,10 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
                         <input
                           type="date"
                           value={statsFromDate}
-                          onChange={(e) => setStatsFromDate(e.target.value)}
+                          onChange={(e) => {
+                            setStatusPeriod(null);
+                            setStatsFromDate(e.target.value);
+                          }}
                           className="px-2.5 py-1.5 rounded-xl border border-gray-200 text-xs font-semibold text-gray-800 focus:outline-emerald-600"
                         />
                       </div>
@@ -1232,7 +1343,10 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
                         <input
                           type="date"
                           value={statsToDate}
-                          onChange={(e) => setStatsToDate(e.target.value)}
+                          onChange={(e) => {
+                            setStatusPeriod(null);
+                            setStatsToDate(e.target.value);
+                          }}
                           className="px-2.5 py-1.5 rounded-xl border border-gray-200 text-xs font-semibold text-gray-800 focus:outline-emerald-600"
                         />
                       </div>
@@ -1245,7 +1359,11 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
                           <button
                             key={g.id}
                             type="button"
-                            onClick={() => setStatsGroupBy(g.id)}
+                            onClick={() => {
+                              if (g.id === statsGroupBy) return;
+                              setStatusPeriod(null);
+                              setStatsGroupBy(g.id);
+                            }}
                             className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
                               statsGroupBy === g.id
                                 ? 'bg-[#012d1d] text-white shadow-xs'
@@ -1280,7 +1398,7 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
                       <button
                         type="button"
                         onClick={handleExportCsv}
-                        disabled={isExportingCsv}
+                        disabled={isExportingCsv || stats.query !== buildStatsQuery()}
                         className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-bold shadow-xs transition-all cursor-pointer"
                       >
                         <span className="material-symbols-outlined text-base">download</span>
@@ -1351,7 +1469,7 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
                     </div>
                     <div className="mt-4">
                       <div className="text-2xl font-black text-gray-900">
-                        {totalCustomers.toLocaleString('vi-VN')} khách
+                        {totalCustomers == null ? '—' : `${Number(totalCustomers).toLocaleString('vi-VN')} khách`}
                       </div>
                       <span className="text-[11px] font-bold text-blue-700 flex items-center gap-1 mt-1">
                         <span className="material-symbols-outlined text-sm">inventory_2</span>
@@ -1382,160 +1500,56 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
 
                 {/* Biểu đồ Doanh thu & Số đơn + Phân bố Trạng thái đơn hàng */}
                 <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-                  {/* Biểu đồ cột & xu hướng Doanh thu & Số đơn theo thời gian (SVG) */}
-                  <div className="xl:col-span-2 bg-white p-6 rounded-3xl border border-gray-100 shadow-xs space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-gray-100">
-                      <div className="flex items-center gap-2">
-                        <span className="material-symbols-outlined text-xl text-emerald-700">bar_chart</span>
-                        <div>
-                          <h3 className="font-extrabold text-sm text-gray-900">
-                            Biểu đồ Doanh thu &amp; Số đơn theo thời gian
-                          </h3>
-                          <p className="text-[11px] text-gray-400">
-                            Nhóm theo: {statsGroupBy === 'day' ? 'Ngày' : statsGroupBy === 'month' ? 'Tháng' : 'Năm'}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-3 text-[11px] font-bold">
-                        <span className="flex items-center gap-1.5 text-emerald-700">
-                          <span className="w-3 h-3 rounded-sm bg-emerald-600 inline-block"></span>
-                          Doanh thu (₫)
-                        </span>
-                        <span className="flex items-center gap-1.5 text-amber-600">
-                          <span className="w-3 h-1 rounded-full bg-amber-500 inline-block"></span>
-                          Số đơn
-                        </span>
+                  <div className="min-w-0 xl:col-span-2 bg-white p-4 sm:p-6 rounded-3xl border border-gray-100 shadow-xs space-y-4">
+                    <div className="flex items-center gap-2 pb-3 border-b border-gray-100">
+                      <span aria-hidden="true" className="material-symbols-outlined text-xl text-emerald-700">bar_chart</span>
+                      <div>
+                        <h3 className="font-extrabold text-sm text-gray-900">Biểu đồ Doanh thu &amp; Số đơn theo thời gian</h3>
+                        <p className="text-[11px] text-gray-600">
+                          Nhóm theo {statsGroupBy === 'day' ? 'ngày' : statsGroupBy === 'month' ? 'tháng' : 'năm'}
+                        </p>
                       </div>
                     </div>
-
-                    {timeSeries.length > 0 ? (
-                      <div className="overflow-x-auto pb-2">
-                        <svg
-                          viewBox={`0 0 ${chartW} ${chartH}`}
-                          className="w-full min-w-[520px] h-[230px] select-none"
-                          role="img"
-                          aria-label="Biểu đồ doanh thu và số đơn theo thời gian"
-                        >
-                          <defs>
-                            <linearGradient id="revBarGrad" x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="0%" stopColor="#059669" />
-                              <stop offset="100%" stopColor="#34d399" stopOpacity="0.75" />
-                            </linearGradient>
-                          </defs>
-
-                          {/* Horizontal gridlines + Y ticks */}
-                          {[0, 0.25, 0.5, 0.75, 1].map((ratio, idx) => {
-                            const y = padT + plotH - ratio * plotH;
-                            const val = maxRev * ratio;
-                            return (
-                              <g key={idx}>
-                                <line
-                                  x1={padL}
-                                  y1={y}
-                                  x2={chartW - padR}
-                                  y2={y}
-                                  stroke="#e5e7eb"
-                                  strokeDasharray={ratio === 0 ? '0' : '4 4'}
-                                />
-                                <text
-                                  x={padL - 8}
-                                  y={y + 3}
-                                  textAnchor="end"
-                                  className="fill-gray-400 text-[10px] font-mono"
-                                >
-                                  {formatShortVnd(val)}
-                                </text>
-                              </g>
-                            );
-                          })}
-
-                          {/* Revenue bars */}
-                          {timeSeries.map((d, idx) => {
-                            const rev = Number(d.doanh_thu || 0);
-                            const ord = Number(d.so_don || 0);
-                            const h = (rev / maxRev) * plotH;
-                            const x = padL + idx * stepX + (stepX - barW) / 2;
-                            const y = padT + plotH - h;
-                            const shortLabel = String(d.label || '').length > 10 ? String(d.label).slice(5) : String(d.label || '');
-                            return (
-                              <g key={`${d.label}-${idx}`}>
-                                <rect
-                                  x={x}
-                                  y={y}
-                                  width={barW}
-                                  height={Math.max(h, 2)}
-                                  rx="6"
-                                  fill="url(#revBarGrad)"
-                                  className="transition-opacity hover:opacity-80 cursor-pointer"
-                                >
-                                  <title>{`${d.label}: ${rev.toLocaleString('vi-VN')} ₫ (${ord} đơn)`}</title>
-                                </rect>
-                                <text
-                                  x={padL + idx * stepX + stepX / 2}
-                                  y={chartH - 14}
-                                  textAnchor="middle"
-                                  className="fill-gray-500 text-[10px] font-semibold"
-                                >
-                                  {shortLabel}
-                                </text>
-                              </g>
-                            );
-                          })}
-
-                          {/* Orders trend line */}
-                          {timeSeries.length > 1 && (
-                            <polyline
-                              fill="none"
-                              stroke="#f59e0b"
-                              strokeWidth="2.5"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              points={orderLinePoints}
-                            />
-                          )}
-
-                          {/* Order count dots */}
-                          {timeSeries.map((d, idx) => {
-                            const ord = Number(d.so_don || 0);
-                            const cx = padL + idx * stepX + stepX / 2;
-                            const cy = padT + plotH - (ord / maxOrd) * (plotH * 0.85);
-                            return (
-                              <g key={`dot-${idx}`}>
-                                <circle cx={cx} cy={cy} r="4" fill="#ffffff" stroke="#f59e0b" strokeWidth="2.5">
-                                  <title>{`${d.label}: ${ord} đơn hàng`}</title>
-                                </circle>
-                                <text
-                                  x={cx}
-                                  y={cy - 8}
-                                  textAnchor="middle"
-                                  className="fill-amber-700 text-[9px] font-bold"
-                                >
-                                  {ord}
-                                </text>
-                              </g>
-                            );
-                          })}
-                        </svg>
-                      </div>
-                    ) : (
-                      <div className="py-12 text-center text-xs text-gray-400">
-                        Chưa có dữ liệu doanh thu trong khoảng thời gian đã chọn
-                      </div>
-                    )}
+                    <FinancialChart
+                      key={`${statsFromDate}-${statsToDate}-${statsGroupBy}`}
+                      rows={timeSeries}
+                      bars={revenueBars}
+                      line={ordersLine}
+                      selectedKey={statusPeriod?.key}
+                      onSelectRow={stats.query === buildStatsQuery() ? selectStatusPeriod : undefined}
+                    />
                   </div>
 
                   {/* Biểu đồ thanh ngang phân bố Trạng thái đơn hàng */}
                   <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-xs space-y-4">
-                    <div className="flex items-center gap-2 pb-3 border-b border-gray-100">
-                      <span className="material-symbols-outlined text-xl text-amber-600">donut_small</span>
-                      <h3 className="font-extrabold text-sm text-gray-900">Trạng thái đơn hàng</h3>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-gray-100">
+                      <div className="flex items-center gap-2">
+                        <span aria-hidden="true" className="material-symbols-outlined text-xl text-amber-600">donut_small</span>
+                        <div>
+                          <h3 className="font-extrabold text-sm text-gray-900">Trạng thái đơn hàng</h3>
+                          <p role="status" className="mt-0.5 text-[11px] text-gray-600">
+                            {statusPeriod?.label ?? 'Cả khoảng đã lọc'}
+                            {(!statusPeriod || statusPeriod.distribution) && ` · ${totalStatusCount} đơn`}
+                          </p>
+                        </div>
+                      </div>
+                      {statusPeriod && (
+                        <button type="button" onClick={() => setStatusPeriod(null)}
+                          className="rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100">
+                          Bỏ chọn
+                        </button>
+                      )}
                     </div>
 
-                    {statusDist.length > 0 ? (
+                    {statusPeriod?.error ? (
+                      <p role="alert" className="py-5 text-xs text-rose-700">Chưa tải được trạng thái. Bấm lại cột để thử lại.</p>
+                    ) : statusPeriod && !statusPeriod.distribution ? (
+                      <p className="py-5 text-xs text-gray-600">Đang tải trạng thái đơn hàng…</p>
+                    ) : statusDist.length > 0 ? (
                       <div className="space-y-4 pt-1">
                         {statusDist.map((stItem, idx) => {
                           const cnt = Number(stItem.so_luong || 0);
-                          const pct = Math.round((cnt / totalStatusCount) * 1000) / 10;
+                          const pct = Math.round((cnt / (totalStatusCount || 1)) * 1000) / 10;
                           const colors = getStatusBarColor(stItem.trang_thai);
                           return (
                             <div key={`${stItem.trang_thai}-${idx}`} className="space-y-1.5">
@@ -1774,7 +1788,7 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
           {/* ======================================================== */}
           {/* TAB 2: QUẢN LÝ SẢN PHẨM (PRODUCTS) */}
           {/* ======================================================== */}
-          {activeTab === 'products' && (
+          {showActiveTab && activeTab === 'products' && (
             <div className="bg-white rounded-3xl border border-gray-200/80 shadow-xs overflow-hidden space-y-4 p-6">
               {/* Header Action: Tìm kiếm & Thêm cây */}
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
@@ -1889,7 +1903,7 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
           {/* ======================================================== */}
           {/* TAB 3: QUẢN LÝ ĐƠN HÀNG (ORDERS) */}
           {/* ======================================================== */}
-          {activeTab === 'orders' && (
+          {showActiveTab && activeTab === 'orders' && (
             <div className="bg-white rounded-3xl border border-gray-200/80 shadow-xs p-6 space-y-4">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-gray-100">
                 <div className="flex items-center gap-2">
@@ -1921,6 +1935,7 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
                     >
                       <option value="all">Tất cả đơn</option>
                       <option value="Chờ xử lý">Chờ xử lý</option>
+                      <option value="Đã xác nhận">Đã xác nhận</option>
                       <option value="Đang giao hàng">Đang giao hàng</option>
                       <option value="Đã hoàn thành">Đã hoàn thành</option>
                       <option value="Đã hủy">Đã hủy</option>
@@ -1948,6 +1963,9 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
                         const mDh = dh.MADONHANG || dh.MaDonHang || dh.madonhang;
                         const status = dh.TRANGTHAIDONHANG || dh.TrangThaiDonHang || dh.trangthaidonhang || 'Chờ xử lý';
                         const total = Number(dh.TONGTIEN ?? dh.TongTien ?? dh.tongtien ?? 0);
+                        const isTerminal = isTerminalOrderStatus(status);
+                        const nextTransitions = getAdminNextTransitions(status);
+                        const canCancel = !isTerminal && nextTransitions.some((t) => t.value === 'Đã hủy');
 
                         return (
                           <tr key={mDh} className="hover:bg-emerald-50/30 transition-colors">
@@ -1967,15 +1985,7 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
                             </td>
                             <td className="py-3 px-4">
                               <span
-                                className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                                  status === 'Đã hoàn thành'
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : status === 'Đang giao hàng'
-                                    ? 'bg-blue-100 text-blue-800'
-                                    : status === 'Đã hủy'
-                                    ? 'bg-red-100 text-red-800'
-                                    : 'bg-amber-100 text-amber-800'
-                                }`}
+                                className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${getOrderStatusBadgeClass(status)}`}
                               >
                                 {status}
                               </span>
@@ -1991,30 +2001,40 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
                                   <span className="material-symbols-outlined text-xs">visibility</span>
                                   <span>Chi tiết</span>
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleUpdateOrderStatus(mDh, 'Đang giao hàng')}
-                                  className="px-2 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-[10px] font-bold"
-                                  title="Giao đơn này"
+                                <select
+                                  aria-label="Đổi trạng thái"
+                                  title={isTerminal ? 'Đơn hàng ở trạng thái cuối, không thể thay đổi' : 'Đổi trạng thái'}
+                                  value={status}
+                                  disabled={isTerminal}
+                                  onChange={(e) => {
+                                    const next = e.target.value;
+                                    if (next && next !== status) {
+                                      handleUpdateOrderStatus(mDh, next);
+                                    }
+                                  }}
+                                  className={`py-1 px-2 rounded-lg border text-[10px] font-bold focus:outline-emerald-600 ${
+                                    isTerminal
+                                      ? 'bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed'
+                                      : 'bg-white text-gray-800 border-gray-200 hover:border-emerald-400 cursor-pointer'
+                                  }`}
                                 >
-                                  Giao hàng
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleUpdateOrderStatus(mDh, 'Đã hoàn thành')}
-                                  className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-[10px] font-bold"
-                                  title="Hoàn tất đơn"
-                                >
-                                  Hoàn thành
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleUpdateOrderStatus(mDh, 'Đã hủy')}
-                                  className="px-2 py-1 rounded-lg bg-red-50 text-red-700 hover:bg-red-100 text-[10px] font-bold"
-                                  title="Hủy đơn"
-                                >
-                                  Hủy
-                                </button>
+                                  <option value={status}>{status}</option>
+                                  {nextTransitions.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
+                                {canCancel && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleUpdateOrderStatus(mDh, 'Đã hủy')}
+                                    className="px-2 py-1 rounded-lg bg-red-50 text-red-700 hover:bg-red-100 text-[10px] font-bold"
+                                    title="Hủy đơn"
+                                  >
+                                    Hủy đơn
+                                  </button>
+                                )}
                               </div>
                             </td>
                           </tr>
@@ -2034,7 +2054,7 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
           {/* ======================================================== */}
           {/* TAB 4: GIÁM SÁT NHẬN DIỆN AI (AI LOGS & OFFLINE RETRAIN) */}
           {/* ======================================================== */}
-          {activeTab === 'ai_logs' && (
+          {showActiveTab && activeTab === 'ai_logs' && (
             <div className="space-y-6">
               {/* HỌC TĂNG CƯỜNG ONLINE CHO CÁC LOÀI THIẾU DỮ LIỆU / < 60% */}
               <div className="bg-white rounded-3xl border border-indigo-200/80 shadow-xs p-5 space-y-4">
@@ -2401,7 +2421,7 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
           {/* ======================================================== */}
           {/* TAB 4: QUẢN LÝ TÀI KHOẢN, PHÂN QUYỀN & NHÂN SỰ (NGUOI_DUNG) */}
           {/* ======================================================== */}
-          {activeTab === 'users' && (
+          {showActiveTab && activeTab === 'users' && (
             <div className="space-y-6">
               {/* Header Action: Tìm kiếm & Thêm tài khoản */}
               <div className="bg-white p-5 rounded-3xl border border-gray-200/80 shadow-xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
@@ -2567,7 +2587,7 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
           {/* ======================================================== */}
           {/* TAB 5: TRI THỨC 90 LOÀI CÂY (SPECIES WIKI) */}
           {/* ======================================================== */}
-          {activeTab === 'species' && (
+          {showActiveTab && activeTab === 'species' && (
             <div className="bg-white rounded-3xl border border-gray-200/80 shadow-xs p-6 space-y-4">
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-gray-100">
                 <div>
@@ -2668,7 +2688,7 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
           {/* ======================================================== */}
           {/* TAB 6: QUẢN LÝ MÃ GIẢM GIÁ (CHUONG_TRINH_GIAM_GIA) */}
           {/* ======================================================== */}
-          {activeTab === 'vouchers' && (
+          {showActiveTab && activeTab === 'vouchers' && (
             <div className="space-y-6">
               {/* Form thêm mã giảm giá nhanh */}
               <div className="bg-white rounded-3xl border border-gray-200/80 shadow-xs p-6">
@@ -3554,15 +3574,7 @@ export default function AdminDashboardPage({ onBackToStore, onSelectProduct }) {
                       <div className="text-[10px] font-bold uppercase text-gray-400">Thanh toán &amp; Trạng thái</div>
                       <div>
                         <span
-                          className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                            st === 'Đã hoàn thành'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : st === 'Đang giao hàng'
-                              ? 'bg-blue-100 text-blue-800'
-                              : st === 'Đã hủy'
-                              ? 'bg-red-100 text-red-800'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}
+                          className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold ${getOrderStatusBadgeClass(st)}`}
                         >
                           {st}
                         </span>

@@ -1,84 +1,136 @@
-# 🌿 FloraBotanic — Hệ Thống Nhận Diện & Thương Mại Cây Kiểng Lá (AI Vision E-Commerce)
+# 🌿 FloraBotanic AI — Hệ Thống Nhận Diện & Thương Mại Cây Kiểng Lá
 
-Đề tài Niên luận Ngành Hệ thống Thông tin (NLCNHTTT)  
-Phát triển ứng dụng Web & Mobile tích hợp Trí tuệ Nhân tạo Deep Learning nhận diện 90 loài cây kiểng lá nhiệt đới (+ Lớp #91 Ngoài phân phối / OOD).
-
----
-
-## 📌 1. Giới thiệu Đề tài
-- **Tên đề tài:** Hệ thống nhận diện 90 loài cây lá cảnh phục vụ quản lý & chăm sóc (*FloraBotanic AI*).
-- **Mô hình kiến trúc:** Single-Store E-Commerce (Mô hình cửa hàng bán trực tiếp kết hợp AI Vision).
-- **Dữ liệu huấn luyện (Bộ 'Từ số 0' / Phiên bản 2 chuẩn hóa):** **25.225 ảnh độc bản** sau khi làm sạch và lọc trùng lặp bằng Perceptual Hashing (pHash) và MD5.
-- **Phân chia tập dữ liệu:** `80% Train` – `10% Validation` – `10% Test` độc lập.
-- **Mô hình AI cốt lõi & bổ trợ:**
-  - **MobileNetV2** (9,62 MB, fine-tune 50 tầng cuối): đạt **80,86 ± 0,31%** Top-1 qua 3 seeds (`99`, `123`, `999`) trên bộ 25.225 ảnh độc bản.
-  - **EfficientNetB0**: đạt **84,47% Top-1** và **93,89% Top-3** tại seed `999`.
-- **Suy luận & Ngưỡng OOD:**
-  - **8-Crop Foliage ROI TTA** (Entropy-weighted TTA Pooling, `temp = 0,15`) kết hợp bộ lọc **OOD Lớp #91**: `conf < 0,55` hoặc `entropy > 0,55` và phát hiện đa cây **YOLOv8n**.
-  - *Cấu hình thực nghiệm chuẩn trong báo cáo:* Soft-Voting Ensemble 4 model (`0,34 EfficientNetB0 + 3×0,22 MobileNetV2`).
-  - *Cấu hình triển khai thực tế trong `ai-service/main.py`:* chạy **thuần `MobileNetV2-TuSo0-Seed999`** (`mobilenetv2_tu_so_0_seed_999.keras`, `9,62 MB`, huấn luyện trên bộ **25.225 ảnh độc bản** gồm 212 ảnh chụp thực tế) + **8-Crop Foliage ROI TTA** + **OOD Lớp #91** + **YOLOv8n** + **Online Active Learning hot-reload** (`best_model_online.keras`). Các trọng số thực nghiệm khác (`EfficientNetB0`, `aug48`) được lưu trong `ai-service/model/` phục vụ đối chứng ngoại tuyến, không trộn 50/50 vào luồng suy luận trực tiếp trên điện thoại.
+Ứng dụng Web & Mobile tích hợp Trí tuệ Nhân tạo (Deep Learning) nhận diện **90 loài cây kiểng lá nhiệt đới** (kèm phát hiện ngoài danh mục **OOD Lớp #91** và phát hiện đa cây **YOLOv8n**), kết hợp thương mại điện tử và quản trị cửa hàng.
 
 ---
 
-## 🔄 1B. Tiến độ Nâng cấp & Mở rộng theo Góp ý GVHD *(Cập nhật trên GitHub — nằm ngoài bảng số liệu gốc trong báo cáo Word)*
-
-1. **Thực nghiệm ngoại tuyến — Tăng cường dữ liệu chuyên sâu cho 48 loài yếu (`< 60%` / thiếu ảnh) (`aug48`):**
-   - Notebook Colab: `06_Mo_Hinh_AI_Colab_Moi/Train_Tang_Cuong_48_Loai_Duoi_60_Colab.ipynb` *(đánh giá ngoại tuyến, không trộn 50/50 vào runtime điện thoại do tập nền 25.013 ảnh web chưa có ảnh chụp điện thoại thực tế)*.
-   - Tăng cường **chỉ trên tập Train** (`19.919 → 26.057` ảnh, sinh thêm `+6.138` biến thể xoay `±25°`, lật ngang, giảm/tăng sáng `0,70x–1,30x`, tương phản, zoom nhẹ); giữ nguyên 100% tập **Val (`2.492`)** và **Test độc lập (`2.534`)** chống rò rỉ dữ liệu.
-   - **Kết quả đo thực tế trên Colab GPU T4:**
-     - `MobileNetV2 (aug48)`: **79,16% Top-1**, **90,77% Top-3**, **79,28% Weighted F1** (**+8,77%** so với bản Mẫu `70,39%`; giảm số loài F1 `< 60%` từ `28 → 11`; `40/48` loài ưu tiên tăng F1 trung bình `+11,88%`).
-     - `EfficientNetB0 (aug48)`: **81,69% Top-1**, **92,78% Top-3**, **81,57% Weighted F1** (**+4,82%** so với bản Benchmark `76,87%`; giảm số loài F1 `< 60%` từ `28 → 5`; `42/48` loài ưu tiên tăng F1 trung bình `+14,57%`).
-   - File Excel tổng hợp 7 sheet: `00_Tai_Lieu_Bao_Cao/Danh_Gia_Mo_Hinh/Bao_Cao_Tong_Hop_Mo_Hinh_AI_Day_Du.xlsx`.
-2. **Học chủ động / Học tăng cường Online & Offline (`Human-in-the-Loop`):**
-   - Người dùng chấm kết quả Đúng (`+1`) / Sai (`-1` + chọn lại loài đúng) ngay trên Web/App → lưu vào bảng `PHAN_HOI_NHAN_DIEN` qua `POST /api/nhan-dien/phan-hoi`.
-   - Module `ai-service/online_learning.py` tự động lọc trùng MD5 và sinh thêm 3 biến thể (lật ngang, xoay `±8°`, sáng `±15%`) cho **48 loài ưu tiên** (`ai-service/model/priority_low_species.json`).
-   - Quản trị viên duyệt nhãn và kích hoạt huấn luyện tăng cường luồng nền (có Replay Buffer + Balanced Class Weights × Reward Weight + Quality Gate) qua tab **Admin → AI Vision** (`POST /api/admin/online-learning/trigger`), hoặc chạy huấn luyện lại theo lô Offline bằng `ai-service/dataset_pipeline/retrain_from_feedback.py`.
-
----
-
-## 🚀 2. Kiến trúc Công nghệ (Multi-tier Architecture)
-1. **Frontend (Giao diện người dùng):**
-   - Web: React 19 + Tailwind CSS + Lucide Icons + Vite.
-   - Mobile: Capacitor Android (Hỗ trợ Camera AI, điều hướng phím cứng Back, tối ưu hóa bộ nhớ ảnh).
-2. **Backend (Xử lý nghiệp vụ):**
-   - FastAPI (Python), RESTful API, Uvicorn ASGI Server.
-3. **AI Vision Service (Dịch vụ trí tuệ nhân tạo):**
-   - Suy luận trực tiếp bằng **thuần `MobileNetV2-TuSo0-Seed999`** (`mobilenetv2_tu_so_0_seed_999.keras`, `9,62 MB`, huấn luyện trên bộ 25.225 ảnh; lưu sẵn trọng số thực nghiệm `EfficientNetB0` / `aug48` ngoại tuyến) kết hợp **8-Crop Foliage ROI TTA**, bộ lọc **OOD Lớp #91** (`conf < 0,55` hoặc `entropy > 0,55`), phát hiện đa cây **YOLOv8n** và module **Online/Offline Active Learning hot-reload** (`online_learning.py`, `best_model_online.keras`).
-4. **Cơ sở dữ liệu:**
-   - **15 bảng chuẩn PDM** (thiết kế PowerDesigner / SQL Server) và **16 bảng ở tầng SQLite runtime** (bổ sung bảng lịch sử/phiên và 5 thuộc tính mở rộng của `LOAI_CAY` ở tầng ứng dụng).
-
----
-
-## 📂 3. Cấu trúc Thư mục Dự án
+## 📂 1. Cấu trúc Kho Mã Nguồn
 
 ```text
-NLCNHTTT/
-├── 00_Tai_Lieu_Bao_Cao/          # Báo cáo đánh giá mô hình, ma trận nhầm lẫn 90x90, tài liệu tham khảo
-├── 01_Thiet_Ke_CSDL_PowerDesigner/# File thiết kế CDM / PDM chuẩn PowerDesigner (15 bảng PDM)
-├── 02_CSDL_SQLServer/            # Script tạo CSDL 15 bảng chuẩn PDM và dữ liệu mẫu 90 loài cây
-├── 03_Ung_Dung_Android_APK/      # File cài đặt ứng dụng Android (.apk)
-├── 04_Cong_Cu_Ho_Tro/            # Tiện ích bổ trợ (Cloudflare Tunnel)
-├── 06_Mo_Hinh_AI_Colab_Moi/      # Notebooks huấn luyện Google Colab GPU T4
-├── MAU BAO CAO/                  # Tài liệu báo cáo Niên luận (.docx)
-├── frontend-kieng-la/            # Mã nguồn Web React & Capacitor Android
-├── ai-service/                   # Mã nguồn Backend FastAPI, SQLite runtime (16 bảng) & Trọng số AI (triển khai MobileNetV2-TuSo0-Seed999 + trọng số thực nghiệm)
-├── CHAY_TOAN_BO_DO_AN.bat        # Script khởi động tự động toàn bộ hệ thống
-└── README.md
+NLCSN/
+├── ai-service/                   # Backend FastAPI, AI Vision Service & SQLite runtime
+│   ├── main.py                   # API Server chính (nhận diện, sản phẩm, đơn hàng, quản trị)
+│   ├── online_learning.py        # Module học tăng cường Human-in-the-Loop
+│   ├── sqlite_adapter.py         # Lớp tương thích SQLite cho chạy nhanh không cần SQL Server
+│   ├── caykiengla.db             # Cơ sở dữ liệu SQLite mẫu sẵn có (90 loài cây)
+│   ├── yolov8n.pt                # Trọng số YOLOv8n phát hiện đa cây
+│   ├── model/                    # Trọng số MobileNetV2-TuSo0-Seed999 & bộ nhãn 90 loài
+│   ├── dataset_pipeline/         # Script huấn luyện bổ sung từ phản hồi người dùng
+│   ├── tests/                    # Bộ kiểm thử bảo mật, đơn hàng & đồng thời
+│   ├── requirements.txt          # Thư viện Python cần thiết
+│   └── .env.example              # Mẫu cấu hình biến môi trường Backend
+├── frontend-kieng-la/            # Mã nguồn Web (React 19 + Vite + Tailwind) & Android (Capacitor)
+│   ├── src/                      # Giao diện cửa hàng, camera AI, giỏ hàng, trang quản trị
+│   ├── android/                  # Dự án Android Capacitor
+│   ├── package.json              # Thư viện Node.js
+│   └── .env.example              # Mẫu cấu hình API URL cho Frontend
+├── 02_CSDL_SQLServer/            # Script tạo CSDL SQL Server (15 bảng) & dữ liệu mẫu 90 loài cây
+├── 03_Ung_Dung_Android_APK/      # File cài đặt ứng dụng Android (KiengLaAI_app-debug.apk)
+├── CHAY_TOAN_BO_DO_AN.bat        # Script khởi động nhanh Backend + Frontend trên Windows
+├── BUILD_LAI_WEB_VA_APK.bat      # Script build lại Web và đóng gói file Android APK
+└── README.md                     # Tài liệu hướng dẫn cài đặt & sử dụng
 ```
 
 ---
 
-## ⚡ 4. Hướng dẫn Khởi động Nhanh
+## 🛠️ 2. Yêu cầu Môi trường
 
-### Bước 1: Khởi động hệ thống
-Chạy file script tự động:
-```bat
-CHAY_TOAN_BO_DO_AN.bat
-```
-Hệ thống sẽ tự động kích hoạt:
-- Backend AI Service: `http://localhost:8000`
-- Swagger API Docs: `http://localhost:8000/docs`
-- Web Frontend: `http://localhost:5173`
+- **Python 3.10** (khuyến nghị tạo virtualenv hoặc dùng Python 3.10 đã cài `requirements.txt`).
+- **Node.js 18+** và **npm**.
+- **Cơ sở dữ liệu:**
+  - **Cách 1 (Khuyên dùng để chạy thử nhanh):** Dùng trực tiếp file **SQLite** có sẵn tại `ai-service/caykiengla.db` (không cần cài SQL Server).
+  - **Cách 2 (Triển khai đầy đủ với SQL Server):** Microsoft SQL Server / SQL Server Express + ODBC Driver 17/18 for SQL Server.
 
 ---
-© 2026 FloraBotanic AI Team — Niên luận Ngành Hệ thống Thông tin.
+
+## 🚀 3. Hướng dẫn Cài đặt & Chạy Hệ thống
+
+### Bước 1: Tải mã nguồn
+```bash
+git clone https://github.com/dtoan04-sys/NLCSN.git
+cd NLCSN
+```
+
+### Bước 2: Cài đặt thư viện Backend (`ai-service`)
+```bash
+cd ai-service
+pip install -r requirements.txt
+```
+*(Nếu dùng SQL Server thay cho SQLite, cài thêm `pyodbc`: `pip install pyodbc`.)*
+
+### Bước 3: Cài đặt thư viện Frontend (`frontend-kieng-la`)
+Mở cửa sổ terminal mới từ thư mục gốc dự án:
+```bash
+cd frontend-kieng-la
+npm install
+```
+
+### Bước 4: Khởi động hệ thống
+
+#### Cách A — Chạy nhanh bằng SQLite có sẵn (không cần cài SQL Server)
+1. **Khởi động Backend AI Service** (trong thư mục `ai-service`):
+   - Trên Windows PowerShell:
+     ```powershell
+     $env:USE_SQLITE="1"
+     python -m uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+     ```
+   - Trên Windows CMD:
+     ```bat
+     set USE_SQLITE=1
+     python -m uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+     ```
+2. **Khởi động Web Frontend** (trong thư mục `frontend-kieng-la`):
+   ```bash
+   npm run dev -- --host 0.0.0.0
+   ```
+3. Mở trình duyệt:
+   - **Web Ứng dụng:** `http://localhost:5173`
+   - **Backend API & Swagger Docs:** `http://localhost:8000/docs`
+   - **Kiểm tra trạng thái:** `http://localhost:8000/health`
+
+#### Cách B — Khởi động tự động trên Windows (có sẵn SQL Server Express)
+1. Nạp cơ sở dữ liệu mẫu vào SQL Server bằng các file SQL trong `02_CSDL_SQLServer/KiengLa_90Cay_DuLieuMau_SQLServer/KiengLa_90Cay_Data/` theo thứ tự:
+   - `00_TaoBang_TheoPDM_Unicode.sql`
+   - `01_ChuyenCotChu_Unicode.sql`
+   - `02_DuLieuMau_90Cay.sql`
+   - `03_KiemTra_SauNhap.sql`
+2. Sao chép `ai-service/.env.example` thành `ai-service/.env` và cập nhật `DB_HOST`, `DB_NAME` phù hợp với máy chủ SQL Server của bạn.
+3. Chạy file script ở thư mục gốc:
+   ```bat
+   CHAY_TOAN_BO_DO_AN.bat
+   ```
+   *(Hoặc chạy với SQLite bằng cách đặt `set USE_SQLITE=1` trước khi chạy `CHAY_TOAN_BO_DO_AN.bat`.)*
+
+---
+
+## 📱 4. Cài đặt Ứng dụng Android (APK)
+
+File cài đặt đã đóng gói sẵn nằm tại:
+```text
+03_Ung_Dung_Android_APK/KiengLaAI_app-debug.apk
+```
+
+**Các bước cài đặt trên điện thoại Android:**
+1. Chép file `KiengLaAI_app-debug.apk` sang điện thoại Android.
+2. Mở file APK trên điện thoại và cho phép **Cài đặt ứng dụng từ nguồn không xác định** (*Install unknown apps*) nếu hệ thống yêu cầu.
+3. Đảm bảo Backend FastAPI (`ai-service`) đang chạy và điện thoại có thể kết nối tới địa chỉ API (cùng mạng LAN / Tailscale hoặc HTTPS tunnel cấu hình trong `frontend-kieng-la/.env`).
+
+*(Nếu muốn tự build lại APK sau khi sửa giao diện, xem script `BUILD_LAI_WEB_VA_APK.bat`.)*
+
+---
+
+## 🧪 5. Chạy Kiểm thử Tự động (Backend)
+
+Từ thư mục `ai-service`:
+```bash
+python -m unittest discover -s tests -v
+```
+
+---
+
+## 🧠 6. Thông tin Mô hình AI Tích hợp
+
+- **Mô hình nhận diện chính:** `MobileNetV2-TuSo0-Seed999` (`ai-service/model/mobilenetv2_tu_so_0_seed_999.keras`, 9,62 MB) nhận diện **90 loài cây kiểng lá**.
+- **Tiền xử lý & suy luận:** 8-Crop Foliage ROI TTA kết hợp bộ lọc ngoài phân phối **OOD Lớp #91** (`conf < 0,55` hoặc `entropy > 0,55`).
+- **Phát hiện đa cây:** `YOLOv8n` (`ai-service/yolov8n.pt`) kết hợp phân đoạn lá OpenCV.
+- **Học tăng cường (Active Learning):** Hỗ trợ thu thập phản hồi đúng/sai ngay trên Web/App và huấn luyện cập nhật trực tiếp từ trang Quản trị.

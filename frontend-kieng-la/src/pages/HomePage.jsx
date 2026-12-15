@@ -8,7 +8,6 @@ export default function HomePage({ onOpenAiModal, onSelectProduct, onNavigate, o
   const carouselRef = useRef(null);
   const { addToCart } = useCart();
   const [liveProducts, setLiveProducts] = useState(PRODUCTS);
-  const [totalProducts, setTotalProducts] = useState(PRODUCTS.length);
 
   useEffect(() => {
     let mounted = true;
@@ -16,7 +15,6 @@ export default function HomePage({ onOpenAiModal, onSelectProduct, onNavigate, o
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!mounted || !Array.isArray(data) || data.length === 0) return;
-        setTotalProducts(data.length);
         const mapped = data.slice(0, 8).map((sp, idx) => {
           const pId = sp.MaSanPham ?? sp.masanpham ?? sp.MASANPHAM ?? (idx + 1);
           const rawSid = sp.MaLoaiCay ?? sp.maloaicay ?? sp.MALOAICAY ?? pId;
@@ -355,7 +353,7 @@ export default function HomePage({ onOpenAiModal, onSelectProduct, onNavigate, o
               onClick={() => onNavigate('products')}
               className="btn btn-ghost btn-sm text-xs font-bold text-[#064e3b] hover:bg-emerald-900/8 rounded-xl gap-1 shrink-0"
             >
-              <span>Xem tất cả ({totalProducts} chậu)</span>
+              <span>Xem tất cả</span>
               <span className="material-symbols-outlined text-sm">arrow_forward</span>
             </button>
           </div>

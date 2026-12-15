@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import {
   apiFetch,
@@ -6,7 +6,7 @@ import {
   getApiBaseUrl,
   setCustomApiBaseUrl,
   CUSTOM_API_STORAGE_KEY,
-  DEFAULT_TUNNEL_URL,
+  DEFAULT_TAILSCALE_URL,
   DEFAULT_LAN_URL
 } from '../config';
 import AddressSelector from './AddressSelector';
@@ -51,40 +51,40 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }) {
 
   const { login, register } = useAuth();
 
-  const runServerHealthCheck = async (explicitUrl = '') => {
+  const healthCheckId = useRef(0);
+
+  const runServerHealthCheck = useCallback(async (explicitUrl = '') => {
+    const checkId = ++healthCheckId.current;
     setIsTestingServer(true);
-    setServerStatus((prev) => ({
-      ...prev,
+    setServerFeedback({ type: '', text: '' });
+    setServerStatus({
       state: 'checking',
-      text: 'Đang kiểm tra /health...'
-    }));
+      url: explicitUrl || getApiBaseUrl(),
+      text: 'Đang kiểm tra kết nối máy chủ...'
+    });
+
     try {
-      const res = await checkApiHealth(explicitUrl, 8000);
-      if (res.ok) {
-        if (res.clearedDeadCustomUrl) {
-          setServerInputUrl(res.url);
-        }
-        setServerStatus({
-          state: 'ok',
-          url: res.url,
-          ms: res.ms,
-          text: `Server & CSDL sẵn sàng (${res.ms}ms${res.data?.model_version ? ` • ${res.data.model_version}` : ''})`
-        });
-        return res;
+      const res = await checkApiHealth(explicitUrl);
+      if (checkId !== healthCheckId.current) return null;
+
+      if (res.clearedDeadCustomUrl) {
+        setServerInputUrl(res.url);
       }
+      const readyLabel = res.data?.database?.status === 'ok'
+        ? 'Máy chủ và CSDL sẵn sàng'
+        : 'Máy chủ phản hồi';
       setServerStatus({
-        state: 'error',
+        state: res.ok ? 'ok' : 'error',
         url: res.url,
-        text: `Không kết nối được (${res.error || 'Lỗi mạng'})`
+        text: res.ok ? `${readyLabel} (${res.ms}ms)` : res.error
       });
       return res;
     } finally {
-      setIsTestingServer(false);
+      if (checkId === healthCheckId.current) setIsTestingServer(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    let active = true;
     if (isOpen) {
       setError('');
       setIsNetworkError(false);
@@ -97,33 +97,7 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }) {
         setServerInputUrl(getApiBaseUrl());
       }
 
-      setIsTestingServer(true);
-      setServerStatus({
-        state: 'checking',
-        url: getApiBaseUrl(),
-        text: 'Đang kiểm tra kết nối Server...'
-      });
-      checkApiHealth('', 7000).then((res) => {
-        if (!active) return;
-        setIsTestingServer(false);
-        if (res.ok) {
-          if (res.clearedDeadCustomUrl) {
-            setServerInputUrl(res.url);
-          }
-          setServerStatus({
-            state: 'ok',
-            url: res.url,
-            ms: res.ms,
-            text: `Server & CSDL sẵn sàng (${res.ms}ms${res.data?.model_version ? ` • ${res.data.model_version}` : ''})`
-          });
-        } else {
-          setServerStatus({
-            state: 'error',
-            url: res.url,
-            text: `Mất kết nối Server (${res.error || 'Lỗi mạng'})`
-          });
-        }
-      });
+      void runServerHealthCheck();
     } else {
       setMode('login');
       setPassword('');
@@ -139,9 +113,9 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }) {
       setServerFeedback({ type: '', text: '' });
     }
     return () => {
-      active = false;
+      healthCheckId.current += 1;
     };
-  }, [isOpen]);
+  }, [isOpen, runServerHealthCheck]);
 
   if (!isOpen) return null;
 
@@ -166,10 +140,11 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }) {
     const activeUrl = getApiBaseUrl();
     setServerInputUrl(activeUrl);
     const res = await runServerHealthCheck(activeUrl);
+    if (!res) return;
     if (res.ok) {
       setServerFeedback({
         type: 'success',
-        text: `Đã lưu & kết nối thành công tới ${res.url} (${res.ms}ms)! Bạn có thể đăng nhập ngay.`
+        text: `Đã lưu và kết nối được tới ${res.url} (${res.ms}ms).`
       });
       setIsNetworkError(false);
       setError('');
@@ -186,7 +161,8 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }) {
     setCustomApiBaseUrl('');
     const fallbackUrl = getApiBaseUrl();
     setServerInputUrl(fallbackUrl);
-    const res = await runServerHealthCheck('');
+    const res = await runServerHealthCheck();
+    if (!res) return;
     if (res.ok) {
       setServerInputUrl(res.url);
       setServerFeedback({
@@ -403,10 +379,10 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }) {
               <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setServerInputUrl(DEFAULT_TUNNEL_URL)}
+                  onClick={() => setServerInputUrl(DEFAULT_TAILSCALE_URL)}
                   className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-semibold text-[10px] cursor-pointer"
                 >
-                  Tunnel mặc định
+                  Tailscale
                 </button>
                 <button
                   type="button"

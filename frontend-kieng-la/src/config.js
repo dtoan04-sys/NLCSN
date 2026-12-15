@@ -1,9 +1,10 @@
 import { Capacitor } from '@capacitor/core';
 
-// URL Cloud Backend (Hugging Face Spaces / Render / Cloudflare Tunnel) & IP LAN mặc định
+// URL Cloud Backend (Hugging Face Spaces / Render / Cloudflare Tunnel), Tailscale Serve & IP LAN mặc định
 export const ENV_API_URL = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+export const DEFAULT_TAILSCALE_URL = (import.meta.env.VITE_TAILSCALE_API_URL || 'http://desktop-kto6d9a.taildcb750.ts.net:18768').trim().replace(/\/+$/, '');
 export const DEFAULT_TUNNEL_URL = ENV_API_URL || 'https://cooler-terminals-vote-players.trycloudflare.com';
-export const DEFAULT_LAN_URL = 'http://192.168.1.21:8000';
+export const DEFAULT_LAN_URL = 'http://192.168.1.24:8000';
 export const CUSTOM_API_STORAGE_KEY = 'florabotanic_custom_api_url';
 export const TOKEN_STORAGE_KEY = 'florabotanic_token';
 export const DEFAULT_API_TIMEOUT_MS = 15000;
@@ -15,6 +16,10 @@ export function normalizeApiUrl(rawUrl) {
   if (!trimmed) return '';
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
   if (/^(localhost|127\.0\.0\.1|\d{1,3}(?:\.\d{1,3}){3})(:\d+)?$/i.test(trimmed)) {
+    return `http://${trimmed}`;
+  }
+  // Hostname Tailscale MagicDNS kèm cổng tường minh != 443 (vd: desktop-kto6d9a.taildcb750.ts.net:18768) dùng HTTP
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net:(?!443$)\d+$/i.test(trimmed) || /^desktop-kto6d9a(:\d+)?$/i.test(trimmed)) {
     return `http://${trimmed}`;
   }
   return `https://${trimmed}`;
@@ -52,23 +57,33 @@ export function getApiBaseUrl() {
   // Nếu đang mở trực tiếp trên trình duyệt Web (máy tính hoặc điện thoại)
   if (!Capacitor.isNativePlatform() && typeof window !== 'undefined') {
     const host = window.location.hostname;
+    const port = window.location.port;
     if (host === 'localhost' || host === '127.0.0.1') {
       return 'http://localhost:8000';
     }
-    if (host.endsWith('.trycloudflare.com') || window.location.port === '8000') {
+    // Khi mở Web trực tiếp qua FastAPI static mount (:8000), Tailscale Serve (:18768) hoặc Cloudflare Tunnel
+    if (
+      host.endsWith('.trycloudflare.com') ||
+      port === '8000' ||
+      port === '18768' ||
+      (host.endsWith('.ts.net') && port !== '5173' && port !== '4173')
+    ) {
       return window.location.origin;
+    }
+    if (host.endsWith('.ts.net')) {
+      return DEFAULT_TAILSCALE_URL;
     }
     if (window.location.protocol === 'http:' && host) {
       return `http://${host}:8000`;
     }
   }
 
-  // Trên Android APK: ưu tiên DEFAULT_LAN_URL (khớp với thứ tự ưu tiên trong getApiCandidates)
+  // Trên Android APK: ưu tiên DEFAULT_TAILSCALE_URL / DEFAULT_LAN_URL (khớp với thứ tự ưu tiên trong getApiCandidates)
   if (Capacitor.isNativePlatform()) {
-    return DEFAULT_LAN_URL;
+    return DEFAULT_TAILSCALE_URL || DEFAULT_LAN_URL;
   }
 
-  // Trên HTTPS từ xa (Vercel / Netlify): ưu tiên DEFAULT_TUNNEL_URL
+  // Trên HTTPS công cộng từ xa (Vercel / Netlify): ưu tiên DEFAULT_TUNNEL_URL (HTTPS), không gọi HTTP Tailscale gây lỗi Mixed Content
   return DEFAULT_TUNNEL_URL;
 }
 
@@ -99,15 +114,20 @@ export function getApiCandidates() {
   if (ENV_API_URL) pushUnique(ENV_API_URL);
 
   if (Capacitor.isNativePlatform()) {
-    // Trên Android APK: Custom URL hợp lệ -> ENV_API_URL -> DEFAULT_LAN_URL (Wi-Fi LAN) -> 127.0.0.1:8000 (USB adb reverse) -> DEFAULT_TUNNEL_URL
+    // Trên Android APK: Custom URL -> ENV_API_URL -> Tailscale Serve (18768) -> Wi-Fi LAN -> USB adb reverse -> Public HTTPS Tunnel
+    pushUnique(DEFAULT_TAILSCALE_URL);
     pushUnique(DEFAULT_LAN_URL);
     pushUnique('http://127.0.0.1:8000');
     pushUnique(DEFAULT_TUNNEL_URL);
   } else {
+    const isHttpsOrigin = typeof window !== 'undefined' && window.location.protocol === 'https:';
     pushUnique(getApiBaseUrl());
+    if (!isHttpsOrigin) {
+      pushUnique(DEFAULT_TAILSCALE_URL);
+      pushUnique(DEFAULT_LAN_URL);
+      pushUnique('http://localhost:8000');
+    }
     pushUnique(DEFAULT_TUNNEL_URL);
-    pushUnique(DEFAULT_LAN_URL);
-    pushUnique('http://localhost:8000');
   }
 
   return candidates;
@@ -143,9 +163,9 @@ export async function checkApiHealth(targetUrl = '', timeoutMs = 8000) {
       const ms = Date.now() - start;
       const data = await res.json().catch(() => ({}));
 
-      if (res.ok) {
+      if (res.ok && data?.status === 'ok') {
         let clearedDeadCustomUrl = false;
-        if (!explicitTarget && savedCustom && base !== savedCustom) {
+        if (!explicitTarget && savedCustom && base !== savedCustom && getSavedCustomApiUrl() === savedCustom) {
           clearSavedCustomApiUrl();
           clearedDeadCustomUrl = true;
         }
@@ -166,10 +186,12 @@ export async function checkApiHealth(targetUrl = '', timeoutMs = 8000) {
         status: res.status,
         ms,
         data,
-        error: `HTTP ${res.status}`
+        error: data?.database?.status === 'unavailable'
+          ? 'Máy chủ phản hồi nhưng CSDL chưa sẵn sàng'
+          : res.ok ? 'Phản hồi /health không hợp lệ' : `HTTP ${res.status}`
       };
 
-      if (!RETRYABLE_STATUSES.has(res.status)) {
+      if (data?.database?.status === 'unavailable' || (!res.ok && !RETRYABLE_STATUSES.has(res.status))) {
         return lastResult;
       }
     } catch (err) {

@@ -1,12 +1,15 @@
 import os
+import re
 import sys
 import json
 import csv
 import io
 import hmac
+import ipaddress
 import time
 import base64
 import hashlib
+import logging
 import secrets
 import shutil
 import tempfile
@@ -56,17 +59,23 @@ DEFAULT_CORS_ORIGINS = [
     "capacitor://localhost",
     "http://localhost",
     "https://localhost",
+    "http://192.168.1.24:5173",
+    "http://192.168.1.24:8000",
 ]
 _env_cors = os.getenv("CORS_ALLOW_ORIGINS", "").strip()
-CORS_ALLOW_ORIGINS = (
+_base_cors_origins = (
     [o.strip() for o in _env_cors.split(",") if o.strip()]
     if _env_cors
-    else DEFAULT_CORS_ORIGINS
+    else list(DEFAULT_CORS_ORIGINS)
 )
-CORS_ALLOW_ORIGIN_REGEX = (
-    r"^https://([a-z0-9-]+\.)?(vercel\.app|trycloudflare\.com)$"
-    r"|^http://192\.168\.\d+\.\d+(:\d+)?$"
-)
+_extra_cors = os.getenv("CORS_EXTRA_ORIGINS", "").strip()
+if _extra_cors:
+    for _origin in [o.strip() for o in _extra_cors.split(",") if o.strip()]:
+        if _origin not in _base_cors_origins:
+            _base_cors_origins.append(_origin)
+CORS_ALLOW_ORIGINS = _base_cors_origins
+_env_cors_regex = os.getenv("CORS_ALLOW_ORIGIN_REGEX", "").strip()
+CORS_ALLOW_ORIGIN_REGEX = _env_cors_regex or None
 
 app.add_middleware(
     CORSMiddleware,
@@ -96,6 +105,54 @@ _AI_RATE_LOCK = threading.Lock()
 _AI_RATE_BUCKETS: Dict[str, List[float]] = defaultdict(list)
 
 
+def _parse_trusted_proxies() -> tuple:
+    raw = os.getenv("TRUSTED_PROXIES", "127.0.0.1,::1")
+    networks = []
+    literals = set()
+    for entry in raw.split(","):
+        item = entry.strip()
+        if not item:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(item, strict=False))
+        except ValueError:
+            literals.add(item)
+    return networks, literals
+
+
+def _is_trusted_proxy(ip_str: str, networks: list, literals: set) -> bool:
+    if not ip_str:
+        return False
+    clean = ip_str.strip()
+    if clean in literals:
+        return True
+    try:
+        addr = ipaddress.ip_address(clean)
+    except ValueError:
+        return False
+    return any(addr in net for net in networks)
+
+
+def _get_client_ip(request: Request) -> str:
+    """Lấy IP khách thật: chỉ tin X-Forwarded-For khi peer_ip thuộc TRUSTED_PROXIES (duyệt phải sang trái)."""
+    peer_ip = (request.client.host.strip() if (request.client and request.client.host) else "") or "unknown"
+    networks, literals = _parse_trusted_proxies()
+    if not _is_trusted_proxy(peer_ip, networks, literals):
+        return peer_ip
+
+    forwarded = request.headers.get("x-forwarded-for", "").strip()
+    if not forwarded:
+        return peer_ip
+
+    hops = [h.strip() for h in forwarded.split(",") if h.strip()]
+    if not hops:
+        return peer_ip
+    for hop in reversed(hops):
+        if not _is_trusted_proxy(hop, networks, literals):
+            return hop
+    return hops[0]
+
+
 def enforce_ai_rate_limit(request: Request) -> None:
     """Giới hạn tần suất gọi API nhận diện AI theo IP (cửa sổ trượt 60s, cấu hình qua AI_RATE_LIMIT_PER_MIN)."""
     try:
@@ -105,13 +162,7 @@ def enforce_ai_rate_limit(request: Request) -> None:
     if limit <= 0:
         return
 
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded:
-        client_ip = forwarded.split(",")[0].strip()
-    elif request.client and request.client.host:
-        client_ip = request.client.host
-    else:
-        client_ip = "unknown"
+    client_ip = _get_client_ip(request)
 
     now = time.monotonic()
     window_start = now - 60.0
@@ -186,10 +237,72 @@ async def read_and_validate_image_upload(
     return content, ext
 
 # =====================================================================
-# 1. KẾT NỐI SQL SERVER (DESKTOP-KTO6D9A\SQLEXPRESS)
+# 1. KẾT NỐI SQL SERVER (CHẾ ĐỘ LOCAL MẶC ĐỊNH & REMOTE QUA TAILSCALE)
 # =====================================================================
-SERVER_NAME = r"DESKTOP-KTO6D9A\SQLEXPRESS"
-DATABASE_NAME = "CayKiengLa"
+def _load_dotenv_file() -> None:
+    """Nạp biến môi trường từ file .env cùng thư mục (nếu có), không ghi đè biến đã có."""
+    env_file = Path(__file__).resolve().parent / ".env"
+    if not env_file.exists():
+        return
+    try:
+        for raw_line in env_file.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            key = key.strip()
+            val = val.strip().strip("'").strip('"')
+            if key and key not in os.environ:
+                os.environ[key] = val
+    except Exception as exc:
+        print(f"[CONFIG] Cảnh báo không thể đọc file .env: {exc}")
+
+
+_load_dotenv_file()
+
+DEFAULT_LOCAL_SERVER = r"DESKTOP-KTO6D9A\SQLEXPRESS"
+DEFAULT_DB_NAME = "CayKiengLa"
+SERVER_NAME = os.getenv("DB_HOST") or os.getenv("SQL_SERVER") or DEFAULT_LOCAL_SERVER
+DATABASE_NAME = os.getenv("DB_NAME") or os.getenv("SQL_DATABASE") or DEFAULT_DB_NAME
+API_HOST = (os.getenv("API_HOST") or "0.0.0.0").strip()
+API_PORT = int((os.getenv("API_PORT") or "8000").strip())
+
+
+def _build_sql_server_target(db_mode: str) -> str:
+    """
+    Xây dựng chuỗi SERVER cho pyodbc theo DB_MODE:
+    - local: Giữ nguyên kết nối nội bộ DESKTOP-KTO6D9A\\SQLEXPRESS.
+    - remote: Kết nối qua hostname/IP Tailscale + cổng TCP SQL Server đã xác minh (DB_HOST,DB_PORT).
+      Lưu ý: KHÔNG mặc định cổng 18768 là cổng SQL Server (18768 là Tailscale Serve cho FastAPI).
+    """
+    mode = (db_mode or "local").strip().lower()
+    raw_host = (os.getenv("DB_HOST") or os.getenv("SQL_SERVER") or "").strip()
+    raw_port = (os.getenv("DB_PORT") or "").strip()
+    tailscale_host = (os.getenv("TAILSCALE_HOST") or "").strip()
+
+    if mode == "remote":
+        host = raw_host or tailscale_host
+        if not host:
+            raise RuntimeError("DB_MODE=remote yêu cầu cấu hình DB_HOST hoặc TAILSCALE_HOST.")
+        if re.match(r"^https?://", host, flags=re.IGNORECASE):
+            raise RuntimeError(
+                f"DB_HOST='{host}' là địa chỉ HTTP API, không phải địa chỉ TCP của SQL Server."
+            )
+        if "\\" not in host and "," not in host:
+            if not raw_port:
+                raise RuntimeError(
+                    "DB_MODE=remote yêu cầu cấu hình DB_PORT là cổng TCP thực tế của SQL Server."
+                )
+            if not raw_port.isdigit():
+                raise RuntimeError(f"DB_PORT không hợp lệ: '{raw_port}'.")
+            return f"{host},{raw_port}"
+        return host
+
+    # Chế độ local (mặc định)
+    host = raw_host or DEFAULT_LOCAL_SERVER
+    if raw_port and "\\" not in host and "," not in host and raw_port.isdigit():
+        return f"{host},{raw_port}"
+    return host
 
 # Từ điển chuẩn hóa tên cột IN HOA từ SQL sang CamelCase cho Frontend
 KEY_MAP = {
@@ -247,23 +360,53 @@ from sqlite_adapter import get_sqlite_connection, SQLiteConnectionWrapper
 def get_db_connection():
     if os.getenv("USE_SQLITE", "0") == "1" or os.getenv("SQLITE_DB_PATH"):
         return get_sqlite_connection(os.getenv("SQLITE_DB_PATH"))
+
+    db_mode = (os.getenv("DB_MODE") or "local").strip().lower()
+    if db_mode not in {"local", "remote"}:
+        raise RuntimeError(f"DB_MODE không hợp lệ: '{db_mode}' (chỉ hỗ trợ 'local' hoặc 'remote').")
+
     if pyodbc is not None:
-        for driver in ["{SQL Server}", "{ODBC Driver 17 for SQL Server}", "{ODBC Driver 18 for SQL Server}"]:
+        server_target = _build_sql_server_target(db_mode)
+        db_name = (os.getenv("DB_NAME") or os.getenv("SQL_DATABASE") or DATABASE_NAME).strip()
+        db_user = (os.getenv("DB_USER") or os.getenv("SQL_USER") or "").strip()
+        db_password = os.getenv("DB_PASSWORD") or os.getenv("SQL_PASSWORD") or ""
+        auth_mode = (
+            os.getenv("DB_AUTH_MODE")
+            or ("sql" if db_user else "windows")
+        ).strip().lower()
+
+        if auth_mode in {"sql", "sql_auth", "mixed"}:
+            if not db_user:
+                raise RuntimeError("DB_AUTH_MODE=sql yêu cầu cấu hình DB_USER và DB_PASSWORD.")
+            auth_part = f"UID={db_user};PWD={db_password};"
+        elif auth_mode in {"windows", "trusted", "integrated"}:
+            auth_part = "Trusted_Connection=yes;"
+        else:
+            raise RuntimeError(f"DB_AUTH_MODE không hợp lệ: '{auth_mode}' (dùng 'windows' hoặc 'sql').")
+
+        conn_timeout = int(os.getenv("DB_TIMEOUT") or os.getenv("SQL_TIMEOUT") or (5 if db_mode == "remote" else 2))
+
+        for driver in ["{ODBC Driver 18 for SQL Server}", "{ODBC Driver 17 for SQL Server}", "{SQL Server}"]:
             try:
                 conn_str = (
                     f"DRIVER={driver};"
-                    f"SERVER={SERVER_NAME};"
-                    f"DATABASE={DATABASE_NAME};"
-                    f"Trusted_Connection=yes;"
-                    f"TrustServerCertificate=yes;"
+                    f"SERVER={server_target};"
+                    f"DATABASE={db_name};"
+                    f"{auth_part}"
                 )
-                return pyodbc.connect(conn_str, autocommit=True, timeout=2)
+                if driver != "{SQL Server}":
+                    conn_str += "TrustServerCertificate=yes;"
+                return pyodbc.connect(conn_str, autocommit=True, timeout=conn_timeout)
             except Exception:
                 continue
-    sqlite_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "caykiengla.db")
-    if os.path.exists(sqlite_file):
-        return get_sqlite_connection(sqlite_file)
-    raise Exception("Không thể kết nối SQL Server hoặc SQLite dự phòng.")
+
+        if db_mode == "remote":
+            raise RuntimeError(
+                f"Không thể kết nối SQL Server ở chế độ remote ({server_target}, DB={db_name}). "
+                "Hãy kiểm tra SQL Server TCP/IP, cổng DB_PORT, tài khoản SQL và Windows Firewall/Tailscale."
+            )
+
+    raise RuntimeError("Không thể kết nối SQL Server.")
 
 def query_db(sql: str, params: tuple = (), fetch_one=False, commit=False):
     conn = get_db_connection()
@@ -314,7 +457,55 @@ TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7  # 7 ngày
 PBKDF2_ITERATIONS = 120_000
 LOCKED_ACCOUNT_STATUSES = {"khoa", "bikhoa", "bi_khoa", "locked", "bịkhóa", "bị_khóa"}
 CANCELLED_ORDER_STATUSES = {"đã hủy", "da_huy", "dahuy", "hủy", "huy", "cancelled", "canceled"}
-COMPLETED_ORDER_STATUSES = {"đã hoàn thành", "hoan_thanh", "hoanthanh", "dagiao", "đã giao", "hoàn thành"}
+COMPLETED_ORDER_STATUSES = {
+    "đã hoàn thành",
+    "đã giao hàng",
+    "da_giao_hang",
+    "dagiaohang",
+    "hoan_thanh",
+    "hoanthanh",
+    "dagiao",
+    "đã giao",
+    "hoàn thành",
+    "delivered",
+    "completed",
+}
+
+ORDER_STATE_PENDING = "PENDING"
+ORDER_STATE_CONFIRMED = "CONFIRMED"
+ORDER_STATE_SHIPPING = "SHIPPING"
+ORDER_STATE_DELIVERED = "DELIVERED"
+ORDER_STATE_CANCELLED = "CANCELLED"
+
+TERMINAL_ORDER_STATES = {ORDER_STATE_DELIVERED, ORDER_STATE_CANCELLED}
+
+_ORDER_STATUS_ALIASES = {
+    "chờ xử lý": ORDER_STATE_PENDING,
+    "cho_xu_ly": ORDER_STATE_PENDING,
+    "choxuly": ORDER_STATE_PENDING,
+    "cho_xac_nhan": ORDER_STATE_PENDING,
+    "chờ xác nhận": ORDER_STATE_PENDING,
+    "pending": ORDER_STATE_PENDING,
+    "đã xác nhận": ORDER_STATE_CONFIRMED,
+    "da_xac_nhan": ORDER_STATE_CONFIRMED,
+    "daxacnhan": ORDER_STATE_CONFIRMED,
+    "confirmed": ORDER_STATE_CONFIRMED,
+    "đang giao": ORDER_STATE_SHIPPING,
+    "đang giao hàng": ORDER_STATE_SHIPPING,
+    "dang_giao": ORDER_STATE_SHIPPING,
+    "danggiao": ORDER_STATE_SHIPPING,
+    "dang_giao_hang": ORDER_STATE_SHIPPING,
+    "danggiaohang": ORDER_STATE_SHIPPING,
+    "shipping": ORDER_STATE_SHIPPING,
+}
+
+ADMIN_ALLOWED_ORDER_TRANSITIONS = {
+    ORDER_STATE_PENDING: {ORDER_STATE_CONFIRMED, ORDER_STATE_SHIPPING, ORDER_STATE_CANCELLED},
+    ORDER_STATE_CONFIRMED: {ORDER_STATE_SHIPPING, ORDER_STATE_CANCELLED},
+    ORDER_STATE_SHIPPING: {ORDER_STATE_DELIVERED},
+    ORDER_STATE_DELIVERED: set(),
+    ORDER_STATE_CANCELLED: set(),
+}
 
 # Lưu OTP demo cho luồng quên mật khẩu: {user_id: {"otp": str, "exp": float}}
 PASSWORD_RESET_OTPS: Dict[int, Dict[str, Any]] = {}
@@ -334,6 +525,19 @@ def is_completed_status(status: Any) -> bool:
     if not status:
         return False
     return str(status).strip().lower() in COMPLETED_ORDER_STATUSES
+
+def normalize_order_state(status: Any) -> Optional[str]:
+    """Map raw order status strings to canonical state-machine states."""
+    if status is None:
+        return None
+    norm = str(status).strip().lower()
+    if not norm:
+        return None
+    if norm in CANCELLED_ORDER_STATUSES:
+        return ORDER_STATE_CANCELLED
+    if norm in COMPLETED_ORDER_STATUSES:
+        return ORDER_STATE_DELIVERED
+    return _ORDER_STATUS_ALIASES.get(norm)
 
 def hash_password(plain_password: str) -> str:
     salt = secrets.token_hex(16)
@@ -475,7 +679,7 @@ _SQLSERVER_SEQ_LOCK = threading.Lock()
 
 
 def _ensure_sqlserver_order_sequences(cursor) -> None:
-    """Tạo/đồng bộ SEQUENCE dbo.SEQ_DON_HANG và dbo.SEQ_CHI_TIET_DON_HANG trên SQL Server (idempotent)."""
+    """Tạo/đồng bộ SEQUENCE dbo.SEQ_DON_HANG, dbo.SEQ_CHI_TIET_DON_HANG và dbo.SEQ_DANH_GIA_SAN_PHAM trên SQL Server (idempotent)."""
     cursor.execute("""
         DECLARE @next_dh INT;
         SELECT @next_dh = ISNULL(MAX(MADONHANG), 0) + 1 FROM dbo.DON_HANG;
@@ -517,6 +721,28 @@ def _ensure_sqlserver_order_sequences(cursor) -> None:
             END
         END
     """)
+    cursor.execute("""
+        IF OBJECT_ID(N'dbo.DANH_GIA_SAN_PHAM', N'U') IS NOT NULL
+        BEGIN
+            DECLARE @next_dg INT;
+            SELECT @next_dg = ISNULL(MAX(MADANHGIA), 0) + 1 FROM dbo.DANH_GIA_SAN_PHAM;
+            IF OBJECT_ID(N'dbo.SEQ_DANH_GIA_SAN_PHAM', N'SO') IS NULL
+            BEGIN
+                DECLARE @sql_create_dg NVARCHAR(300) = N'CREATE SEQUENCE dbo.SEQ_DANH_GIA_SAN_PHAM AS INT START WITH ' + CAST(@next_dg AS NVARCHAR(20)) + N' INCREMENT BY 1;';
+                EXEC sp_executesql @sql_create_dg;
+            END
+            ELSE
+            BEGIN
+                DECLARE @cur_dg BIGINT;
+                SELECT @cur_dg = CAST(current_value AS BIGINT) FROM sys.sequences WHERE object_id = OBJECT_ID(N'dbo.SEQ_DANH_GIA_SAN_PHAM');
+                IF @cur_dg IS NULL OR @cur_dg < @next_dg
+                BEGIN
+                    DECLARE @sql_restart_dg NVARCHAR(300) = N'ALTER SEQUENCE dbo.SEQ_DANH_GIA_SAN_PHAM RESTART WITH ' + CAST(@next_dg AS NVARCHAR(20)) + N';';
+                    EXEC sp_executesql @sql_restart_dg;
+                END
+            END
+        END
+    """)
 
 
 def _ensure_sqlserver_sequences_once() -> None:
@@ -550,6 +776,14 @@ def _next_order_detail_id(conn, cursor) -> int:
         cursor.execute("SELECT ISNULL(MAX(MACHITIETDONHANG), 0) + 1 FROM CHI_TIET_DON_HANG")
         return int(cursor.fetchone()[0])
     cursor.execute("SELECT NEXT VALUE FOR dbo.SEQ_CHI_TIET_DON_HANG")
+    return int(cursor.fetchone()[0])
+
+
+def _next_review_id(conn, cursor) -> int:
+    if isinstance(conn, SQLiteConnectionWrapper):
+        cursor.execute("SELECT ISNULL(MAX(MADANHGIA), 0) + 1 FROM DANH_GIA_SAN_PHAM")
+        return int(cursor.fetchone()[0])
+    cursor.execute("SELECT NEXT VALUE FOR dbo.SEQ_DANH_GIA_SAN_PHAM")
     return int(cursor.fetchone()[0])
 
 
@@ -680,8 +914,7 @@ def get_yolo_detector():
         yolo_detector = None
     return yolo_detector
 
-# Trọng số hiệu chỉnh Prior / Logit Adjustment (Menon et al., ICLR 2021) khắc phục hiện tượng
-# thiên vị (false-positive attractor) của class_weight='balanced' trên nền phức tạp ngoài vườn
+# Hệ số prior thử nghiệm được giữ để đối chiếu các lần chạy cũ.
 PRIOR_CALIB = np.ones(90, dtype=np.float32)
 PRIOR_CALIB[6] = 0.42   # Peperomia obtusifolia (Trường sinh lá tròn)
 PRIOR_CALIB[18] = 0.55  # Pilea peperomioides (Cỏ đồng tiền Pilea)
@@ -966,9 +1199,26 @@ class CheckoutRequest(BaseModel):
     MaChuongTrinhGiamGia: Optional[int] = None
 
 @app.get("/health")
-def health_check():
+def health_check(response: Response):
+    database = {"status": "unavailable"}
+    try:
+        conn = get_db_connection()
+        try:
+            conn.cursor().execute("SELECT COUNT(*) FROM DANH_MUC").fetchone()
+            database = {
+                "status": "ok",
+                "engine": "sqlite" if isinstance(conn, SQLiteConnectionWrapper) else "sqlserver",
+            }
+        finally:
+            conn.close()
+    except Exception:
+        response.status_code = 503
+        logging.getLogger("uvicorn.error").warning("Database readiness check failed")
+
+    response.headers["Cache-Control"] = "no-store"
     return {
-        "status": "ok",
+        "status": "ok" if response.status_code != 503 else "unavailable",
+        "database": database,
         "service": "FloraBotanic AI Service",
         "model_version": "v2.0-TuSo0",
         "ensemble_count": len(ensemble_models),
@@ -1080,7 +1330,7 @@ async def nhan_dien_cay(
         batch_preds = model(tta_batch, training=False).numpy()
         raw_preds = entropy_weighted_pool(batch_preds, tta_batch)
 
-    # Hiệu chỉnh Prior (Logit Adjustment - Menon et al., 2021) & Temperature Scaling (Guo et al., 2017)
+    # Chuẩn hóa tổng điểm sau khi gộp các dự đoán.
     preds = calibrate_predictions(raw_preds)
     top_indices = np.argsort(preds)[::-1][:3]
 
@@ -1516,7 +1766,7 @@ def propose_plant_regions(orig_im: Image.Image) -> List[Dict[str, Any]]:
 def classify_multi_plant_regions(orig_im: Image.Image, max_plants: int = 6) -> List[Dict[str, Any]]:
     """
     Chạy pipeline tách vùng đa tín hiệu + MobileNetV2-TuSo0-Seed999 ([0, 255], RGB, BILINEAR)
-    + PRIOR_CALIB + lọc confidence/entropy + Smart NMS/gộp loài trùng lặp.
+    + chuẩn hóa tổng điểm, lọc score/entropy và gộp kết quả vùng trùng lặp.
     """
     if model is None and not ensemble_models:
         raise RuntimeError("Model AI chưa được tải")
@@ -2500,65 +2750,151 @@ def get_admin_don_hang_chi_tiet(ma_don_hang: int, _admin: Dict[str, Any] = Depen
         "chi_tiet": items
     }
 
+def _restore_order_inventory_and_voucher(cursor, ma_don_hang: int, voucher_id: Any) -> None:
+    """Restore product inventory and voucher usage count within an active transaction."""
+    cursor.execute(
+        "SELECT MASANPHAM, SOLUONGMUA FROM CHI_TIET_DON_HANG WHERE MADONHANG = ?",
+        (ma_don_hang,),
+    )
+    for sp_id, qty in cursor.fetchall():
+        cursor.execute(
+            "UPDATE SAN_PHAM SET SOLUONGTONKHO = SOLUONGTONKHO + ? WHERE MASANPHAM = ?",
+            (qty, sp_id),
+        )
+    if voucher_id:
+        cursor.execute(
+            """
+            UPDATE CHUONG_TRINH_GIAM_GIA
+            SET SOLUONGDADUNG = CASE WHEN SOLUONGDADUNG > 0 THEN SOLUONGDADUNG - 1 ELSE 0 END
+            WHERE MACHUONGTRINHGIAMGIA = ?
+            """,
+            (voucher_id,),
+        )
+
+
+def _run_order_tx(fn):
+    """Execute an order-mutation callback inside a locked SQLite or SQL Server transaction."""
+    conn = get_db_connection()
+    is_sqlite = isinstance(conn, SQLiteConnectionWrapper)
+
+    def _exec():
+        cursor = conn.cursor()
+        try:
+            if is_sqlite:
+                conn._conn.execute("PRAGMA busy_timeout = 10000")
+                conn._conn.execute("BEGIN IMMEDIATE")
+            else:
+                conn.autocommit = False
+        except Exception as tx_err:
+            raise HTTPException(status_code=500, detail=f"Không thể khởi tạo transaction đơn hàng: {tx_err}")
+
+        try:
+            result = fn(cursor, is_sqlite)
+            conn.commit()
+            return result
+        except HTTPException:
+            conn.rollback()
+            raise
+        except Exception as exc:
+            conn.rollback()
+            raise HTTPException(status_code=500, detail=f"Lỗi cập nhật đơn hàng: {exc}")
+
+    if is_sqlite:
+        with _SQLITE_ORDER_LOCK:
+            try:
+                return _exec()
+            finally:
+                conn.close()
+    try:
+        return _exec()
+    finally:
+        conn.close()
+
+
+def _lock_and_fetch_order(cursor, is_sqlite: bool, ma_don_hang: int):
+    """Fetch order status, voucher ID, and owner ID with row-level update lock on SQL Server."""
+    select_sql = (
+        "SELECT TRANGTHAIDONHANG, MACHUONGTRINHGIAMGIA, MANGUOIDUNG FROM DON_HANG WHERE MADONHANG = ?"
+        if is_sqlite
+        else "SELECT TRANGTHAIDONHANG, MACHUONGTRINHGIAMGIA, MANGUOIDUNG FROM DON_HANG WITH (UPDLOCK, HOLDLOCK) WHERE MADONHANG = ?"
+    )
+    cursor.execute(select_sql, (ma_don_hang,))
+    return cursor.fetchone()
+
+
+def _conditional_update_order_status(cursor, ma_don_hang: int, old_status: Any, new_status: str) -> None:
+    """Atomically update order status only if it still matches old_status."""
+    if old_status is None:
+        cursor.execute(
+            "UPDATE DON_HANG SET TRANGTHAIDONHANG = ? WHERE MADONHANG = ? AND TRANGTHAIDONHANG IS NULL",
+            (new_status, ma_don_hang),
+        )
+    else:
+        cursor.execute(
+            "UPDATE DON_HANG SET TRANGTHAIDONHANG = ? WHERE MADONHANG = ? AND TRANGTHAIDONHANG = ?",
+            (new_status, ma_don_hang, old_status),
+        )
+    if cursor.rowcount == 0:
+        raise HTTPException(
+            status_code=409,
+            detail="Trạng thái đơn hàng vừa được thay đổi bởi thao tác khác. Vui lòng kiểm tra lại!",
+        )
+
+
 @app.put("/api/admin/don-hang/{ma_don_hang}/trang-thai")
 def update_trang_thai_don_hang(
     ma_don_hang: int,
     req: UpdateOrderStatusRequest,
     _admin: Dict[str, Any] = Depends(require_admin),
 ):
-    conn = get_db_connection()
-    try:
-        cursor = conn.cursor()
+    target_state = normalize_order_state(req.TrangThaiDonHang)
+    if target_state is None:
+        raise HTTPException(status_code=400, detail=f"Trạng thái đơn hàng không hợp lệ: '{req.TrangThaiDonHang}'")
 
-        cursor.execute("SELECT TRANGTHAIDONHANG, MACHUONGTRINHGIAMGIA FROM DON_HANG WHERE MADONHANG = ?", (ma_don_hang,))
-        curr_row = cursor.fetchone()
+    def _tx(cursor, is_sqlite: bool):
+        curr_row = _lock_and_fetch_order(cursor, is_sqlite, ma_don_hang)
         if not curr_row:
             raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng!")
 
-        old_status, voucher_id = curr_row[0], curr_row[1]
-        was_cancelled = is_cancelled_status(old_status)
-        will_cancel = is_cancelled_status(req.TrangThaiDonHang)
+        old_status, voucher_id, _ = curr_row[0], curr_row[1], curr_row[2]
+        current_state = normalize_order_state(old_status) if old_status is not None else ORDER_STATE_PENDING
 
-        # Chống hoàn kho & hoàn voucher 2 lần nếu đơn đã ở trạng thái Đã hủy
-        if was_cancelled and will_cancel:
-            return {
-                "message": "Đơn hàng đã ở trạng thái Đã hủy trước đó (không hoàn kho lại).",
-                "MaDonHang": ma_don_hang,
-                "TrangThaiMoi": old_status,
-            }
+        if current_state == ORDER_STATE_CANCELLED:
+            raise HTTPException(
+                status_code=409,
+                detail="Đơn hàng đã bị hủy trước đó, không thể cập nhật trạng thái.",
+            )
+        if current_state == ORDER_STATE_DELIVERED:
+            raise HTTPException(
+                status_code=409,
+                detail="Đơn hàng đã giao hàng/hoàn thành, không thể thay đổi trạng thái.",
+            )
 
-        cursor.execute(
-            "UPDATE DON_HANG SET TRANGTHAIDONHANG = ? WHERE MADONHANG = ?",
-            (req.TrangThaiDonHang, ma_don_hang),
-        )
+        allowed_targets = ADMIN_ALLOWED_ORDER_TRANSITIONS.get(current_state, set())
+        if target_state not in allowed_targets:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Không thể chuyển trạng thái đơn hàng từ '{old_status}' sang '{req.TrangThaiDonHang}'.",
+            )
 
-        # Nếu hoàn thành đơn hàng -> Tự động cập nhật đã thanh toán
-        if is_completed_status(req.TrangThaiDonHang):
+        _conditional_update_order_status(cursor, ma_don_hang, old_status, req.TrangThaiDonHang)
+
+        if target_state == ORDER_STATE_DELIVERED:
             cursor.execute(
                 "UPDATE DON_HANG SET TRANGTHAITHANHTOAN = N'Đã thanh toán' WHERE MADONHANG = ?",
                 (ma_don_hang,),
             )
 
-        # Nếu chuyển sang Đã hủy và trước đó chưa hủy -> Hoàn lại tồn kho và số lượt dùng voucher đúng 1 lần
-        if will_cancel and not was_cancelled:
-            cursor.execute("SELECT MASANPHAM, SOLUONGMUA FROM CHI_TIET_DON_HANG WHERE MADONHANG = ?", (ma_don_hang,))
-            for sp_id, qty in cursor.fetchall():
-                cursor.execute("UPDATE SAN_PHAM SET SOLUONGTONKHO = SOLUONGTONKHO + ? WHERE MASANPHAM = ?", (qty, sp_id))
-            if voucher_id:
-                cursor.execute("""
-                    UPDATE CHUONG_TRINH_GIAM_GIA
-                    SET SOLUONGDADUNG = CASE WHEN SOLUONGDADUNG > 0 THEN SOLUONGDADUNG - 1 ELSE 0 END
-                    WHERE MACHUONGTRINHGIAMGIA = ?
-                """, (voucher_id,))
+        if target_state == ORDER_STATE_CANCELLED:
+            _restore_order_inventory_and_voucher(cursor, ma_don_hang, voucher_id)
 
-        conn.commit()
         return {
             "message": "Đã cập nhật trạng thái đơn hàng thành công",
             "MaDonHang": ma_don_hang,
             "TrangThaiMoi": req.TrangThaiDonHang,
         }
-    finally:
-        conn.close()
+
+    return _run_order_tx(_tx)
 
 # =====================================================================
 # VOUCHER & CHƯƠNG TRÌNH GIẢM GIÁ (CDM: CHUONG_TRINH_GIAM_GIA)
@@ -3054,14 +3390,8 @@ def cancel_user_order(
     ma_don_hang: int,
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
-    conn = get_db_connection()
-    try:
-        cursor = conn.cursor()
-        cursor.execute(
-            "SELECT TRANGTHAIDONHANG, MACHUONGTRINHGIAMGIA, MANGUOIDUNG FROM DON_HANG WHERE MADONHANG = ?",
-            (ma_don_hang,),
-        )
-        row = cursor.fetchone()
+    def _tx(cursor, is_sqlite: bool):
+        row = _lock_and_fetch_order(cursor, is_sqlite, ma_don_hang)
         if not row:
             raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng!")
 
@@ -3069,38 +3399,19 @@ def cancel_user_order(
         if current_user.get("role") != "ADMIN" and order_owner_id != current_user.get("sub"):
             raise HTTPException(status_code=403, detail="Bạn không có quyền hủy đơn hàng của người khác!")
 
-        if is_cancelled_status(curr_status):
-            raise HTTPException(status_code=400, detail="Đơn hàng này đã được hủy trước đó!")
+        current_state = normalize_order_state(curr_status) if curr_status is not None else ORDER_STATE_PENDING
+        if current_state == ORDER_STATE_CANCELLED:
+            raise HTTPException(status_code=409, detail="Đơn hàng này đã được hủy trước đó!")
+        if current_state == ORDER_STATE_DELIVERED:
+            raise HTTPException(status_code=409, detail="Đơn hàng đã giao hàng/hoàn thành, không thể hủy!")
+        if current_state != ORDER_STATE_PENDING:
+            raise HTTPException(status_code=409, detail="Chỉ có thể hủy đơn hàng khi đơn đang ở trạng thái Chờ xử lý!")
 
-        if curr_status not in ["Chờ xử lý", "CHO_XAC_NHAN"]:
-            raise HTTPException(status_code=400, detail="Chỉ có thể hủy đơn hàng khi shop chưa bắt đầu giao!")
-
-        # Cập nhật trạng thái kèm điều kiện chống hoàn kho 2 lần
-        cursor.execute("""
-            UPDATE DON_HANG
-            SET TRANGTHAIDONHANG = N'Đã hủy'
-            WHERE MADONHANG = ? AND TRANGTHAIDONHANG IN (N'Chờ xử lý', N'CHO_XAC_NHAN')
-        """, (ma_don_hang,))
-        if cursor.rowcount == 0:
-            raise HTTPException(status_code=400, detail="Đơn hàng đã thay đổi trạng thái hoặc đã hủy trước đó!")
-
-        # Hoàn lại số lượng tồn kho cho các sản phẩm trong đơn
-        cursor.execute("SELECT MASANPHAM, SOLUONGMUA FROM CHI_TIET_DON_HANG WHERE MADONHANG = ?", (ma_don_hang,))
-        for sp_id, qty in cursor.fetchall():
-            cursor.execute("UPDATE SAN_PHAM SET SOLUONGTONKHO = SOLUONGTONKHO + ? WHERE MASANPHAM = ?", (qty, sp_id))
-
-        # Hoàn lại lượt dùng voucher nếu có
-        if voucher_id:
-            cursor.execute("""
-                UPDATE CHUONG_TRINH_GIAM_GIA
-                SET SOLUONGDADUNG = CASE WHEN SOLUONGDADUNG > 0 THEN SOLUONGDADUNG - 1 ELSE 0 END
-                WHERE MACHUONGTRINHGIAMGIA = ?
-            """, (voucher_id,))
-
-        conn.commit()
+        _conditional_update_order_status(cursor, ma_don_hang, curr_status, "Đã hủy")
+        _restore_order_inventory_and_voucher(cursor, ma_don_hang, voucher_id)
         return {"message": "Đã hủy đơn hàng thành công!", "MaDonHang": ma_don_hang}
-    finally:
-        conn.close()
+
+    return _run_order_tx(_tx)
 
 # =====================================================================
 # ĐÁNH GIÁ SẢN PHẨM (CDM: DANH_GIA_SAN_PHAM)
@@ -3190,70 +3501,97 @@ def create_danh_gia(
     # Tuyệt đối chỉ lấy danh tính từ JWT đã xác thực; không bao giờ tin req.MaNguoiDung
     uid = int(current_user["sub"])
 
+    _ensure_sqlserver_sequences_once()
     conn = get_db_connection()
-    try:
+    is_sqlite = isinstance(conn, SQLiteConnectionWrapper)
+
+    def _run_create_review():
         cursor = conn.cursor()
-
-        cursor.execute("SELECT 1 FROM SAN_PHAM WHERE MASANPHAM = ?", (req.MaSanPham,))
-        if not cursor.fetchone():
-            raise HTTPException(status_code=404, detail="Sản phẩm không tồn tại!")
-
-        # Chỉ gán MADONHANG nếu chính user có đơn hàng chứa sản phẩm này; tuyệt đối không gán bừa đơn người khác
-        m_dh = None
-        if uid is not None:
-            if req.MaDonHang:
-                cursor.execute("""
-                    SELECT dh.MADONHANG
-                    FROM DON_HANG dh
-                    JOIN CHI_TIET_DON_HANG ct ON dh.MADONHANG = ct.MADONHANG
-                    WHERE dh.MADONHANG = ? AND dh.MANGUOIDUNG = ? AND ct.MASANPHAM = ?
-                """, (req.MaDonHang, uid, req.MaSanPham))
-                row_dh = cursor.fetchone()
-                if row_dh:
-                    m_dh = row_dh[0]
+        try:
+            if is_sqlite:
+                conn._conn.execute("PRAGMA busy_timeout = 10000")
+                conn._conn.execute("BEGIN IMMEDIATE")
             else:
-                cursor.execute("""
-                    SELECT TOP 1 dh.MADONHANG
-                    FROM DON_HANG dh
-                    JOIN CHI_TIET_DON_HANG ct ON dh.MADONHANG = ct.MADONHANG
-                    WHERE dh.MANGUOIDUNG = ? AND ct.MASANPHAM = ?
-                    ORDER BY dh.MADONHANG DESC
-                """, (uid, req.MaSanPham))
-                row_dh = cursor.fetchone()
-                if row_dh:
-                    m_dh = row_dh[0]
+                conn.autocommit = False
+        except Exception as tx_err:
+            raise HTTPException(status_code=500, detail=f"Không thể khởi tạo transaction đánh giá an toàn: {tx_err}")
 
-        cursor.execute("SELECT ISNULL(MAX(MADANHGIA), 0) + 1 FROM DANH_GIA_SAN_PHAM")
-        next_id = cursor.fetchone()[0]
+        try:
+            cursor.execute("SELECT 1 FROM SAN_PHAM WHERE MASANPHAM = ?", (req.MaSanPham,))
+            if not cursor.fetchone():
+                raise HTTPException(status_code=404, detail="Sản phẩm không tồn tại!")
 
-        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        cursor.execute("""
-            INSERT INTO DANH_GIA_SAN_PHAM (
-                MADANHGIA, MADONHANG, MASANPHAM, SOSAO,
-                HINHANHTHUCTE, NOIDUNGBINHLUAN, NGAYDANHGIA
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
-        """, (
-            next_id,
-            m_dh,
-            req.MaSanPham,
-            req.SoSao,
-            req.HinhAnhThucTe or "",
-            req.NoiDungBinhLuan.strip(),
-            now_str,
-        ))
+            # Chỉ gán MADONHANG nếu chính user có đơn hàng chứa sản phẩm này; tuyệt đối không gán bừa đơn người khác
+            m_dh = None
+            if uid is not None:
+                if req.MaDonHang:
+                    cursor.execute("""
+                        SELECT dh.MADONHANG
+                        FROM DON_HANG dh
+                        JOIN CHI_TIET_DON_HANG ct ON dh.MADONHANG = ct.MADONHANG
+                        WHERE dh.MADONHANG = ? AND dh.MANGUOIDUNG = ? AND ct.MASANPHAM = ?
+                    """, (req.MaDonHang, uid, req.MaSanPham))
+                    row_dh = cursor.fetchone()
+                    if row_dh:
+                        m_dh = row_dh[0]
+                else:
+                    cursor.execute("""
+                        SELECT TOP 1 dh.MADONHANG
+                        FROM DON_HANG dh
+                        JOIN CHI_TIET_DON_HANG ct ON dh.MADONHANG = ct.MADONHANG
+                        WHERE dh.MANGUOIDUNG = ? AND ct.MASANPHAM = ?
+                        ORDER BY dh.MADONHANG DESC
+                    """, (uid, req.MaSanPham))
+                    row_dh = cursor.fetchone()
+                    if row_dh:
+                        m_dh = row_dh[0]
 
-        conn.commit()
-        return {
-            "message": "Cảm ơn bạn đã gửi đánh giá sản phẩm!",
-            "MaDanhGia": next_id,
-            "MaDonHang": m_dh,
-            "MaSanPham": req.MaSanPham,
-            "SoSao": req.SoSao,
-            "NoiDungBinhLuan": req.NoiDungBinhLuan.strip(),
-            "NgayDanhGia": now_str[:10],
-        }
-    finally:
-        conn.close()
+            next_id = _next_review_id(conn, cursor)
+
+            now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            cursor.execute("""
+                INSERT INTO DANH_GIA_SAN_PHAM (
+                    MADANHGIA, MADONHANG, MASANPHAM, SOSAO,
+                    HINHANHTHUCTE, NOIDUNGBINHLUAN, NGAYDANHGIA
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """, (
+                next_id,
+                m_dh,
+                req.MaSanPham,
+                req.SoSao,
+                req.HinhAnhThucTe or "",
+                req.NoiDungBinhLuan.strip(),
+                now_str,
+            ))
+
+            conn.commit()
+            return {
+                "message": "Cảm ơn bạn đã gửi đánh giá sản phẩm!",
+                "MaDanhGia": next_id,
+                "MaDonHang": m_dh,
+                "MaSanPham": req.MaSanPham,
+                "SoSao": req.SoSao,
+                "NoiDungBinhLuan": req.NoiDungBinhLuan.strip(),
+                "NgayDanhGia": now_str[:10],
+            }
+        except HTTPException:
+            conn.rollback()
+            raise
+        except Exception as e:
+            conn.rollback()
+            raise HTTPException(status_code=500, detail=f"Lỗi khi lưu đánh giá: {str(e)}")
+
+    if is_sqlite:
+        with _SQLITE_ORDER_LOCK:
+            try:
+                return _run_create_review()
+            finally:
+                conn.close()
+    else:
+        try:
+            return _run_create_review()
+        finally:
+            conn.close()
 
 @app.delete("/api/danh-gia/{ma_danh_gia}")
 def delete_danh_gia(
@@ -4404,4 +4742,4 @@ if os.path.exists(FRONTEND_DIST_DIR):
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("main:app", host=API_HOST, port=API_PORT, reload=True)

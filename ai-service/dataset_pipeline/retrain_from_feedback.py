@@ -64,8 +64,7 @@ def load_class_to_index(class_names_path: Path) -> Dict[str, int]:
 def load_image_array(path: Path) -> np.ndarray:
     with Image.open(path) as img:
         img = img.convert("RGB").resize(IMG_SIZE, Image.Resampling.BILINEAR)
-        arr = np.asarray(img, dtype=np.float32)
-        return tf.keras.applications.mobilenet_v2.preprocess_input(arr)
+        return np.asarray(img, dtype=np.float32)
 
 
 def collect_feedback_samples(
@@ -173,6 +172,8 @@ def make_augmented_dataset(
                 tf.keras.layers.RandomFlip("horizontal"),
                 tf.keras.layers.RandomRotation(0.08),
                 tf.keras.layers.RandomZoom(0.1),
+                tf.keras.layers.RandomBrightness(0.15, value_range=(0.0, 255.0)),
+                tf.keras.layers.RandomContrast(0.15),
             ]
         )
         ds = ds.shuffle(buffer_size=len(x), seed=42)

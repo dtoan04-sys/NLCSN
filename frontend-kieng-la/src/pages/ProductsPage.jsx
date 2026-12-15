@@ -1,8 +1,29 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { CATEGORIES, PRODUCTS } from '../data/mockData';
+import sampleCatalog from '../data/sampleCatalog.json';
 import { useCart } from '../context/CartContext';
 import { getPlantImage, getPlantCategory, handleImgError } from '../utils/plantAssets';
 import { apiFetch } from '../config';
+
+// Dữ liệu SAN_PHAM mẫu, kèm tên loài và giá mới nhất từ DuLieu_15Bang.json.
+const sampleProducts = sampleCatalog.map((product) => {
+  const { speciesId, speciesName, leafCondition } = product;
+  const image = `/plants/${speciesId}.jpg`;
+
+  return {
+    ...product,
+    category: getPlantCategory(speciesId, speciesName),
+    tag: 'Chậu giống mẫu',
+    image,
+    gallery: [
+      image,
+      `/plants/angles/${speciesId}_closeup.jpg`,
+      `/plants/angles/${speciesId}_side.jpg`,
+      `/plants/angles/${speciesId}_detail.jpg`,
+    ],
+    desc: leafCondition,
+  };
+});
 
 export default function ProductsPage({
   onSelectProduct,
@@ -15,7 +36,7 @@ export default function ProductsPage({
   const [selectedCategory, setSelectedCategory] = useState(activeCategory);
   const [searchQuery, setSearchQuery] = useState(searchKeyword);
   const [sortOption, setSortOption] = useState('default'); // default | price-asc | price-desc
-  const [products, setProducts] = useState(PRODUCTS);
+  const [products, setProducts] = useState(sampleProducts);
   const [isLiveDb, setIsLiveDb] = useState(false);
   const { addToCart } = useCart();
 
@@ -36,7 +57,7 @@ export default function ProductsPage({
         const res = await apiFetch('/api/san-pham');
         if (!res.ok) throw new Error('Failed to fetch live products');
         const data = await res.json();
-        if (isMounted && Array.isArray(data) && data.length > 0) {
+        if (isMounted && Array.isArray(data)) {
           const mapped = data.map((sp, idx) => {
             const pId = sp.MaSanPham ?? sp.masanpham ?? sp.MASANPHAM ?? (idx + 1);
             const rawSid = sp.MaLoaiCay ?? sp.maloaicay ?? sp.MALOAICAY ?? pId;
@@ -155,11 +176,11 @@ export default function ProductsPage({
               </span>
               <span className="badge badge-sm h-auto py-0.5 px-2.5 gap-1.5 rounded-full bg-emerald-100 text-[#064e3b] border border-emerald-200 text-[11px] font-semibold">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#059669] animate-pulse"></span>
-                Sẵn hàng tại vườn
+              {isLiveDb ? 'Danh mục tại vườn' : 'Danh mục mẫu'}
               </span>
             </div>
             <h1 className="text-2xl sm:text-4xl font-extrabold text-[#064e3b] tracking-tight">
-              Danh Mục Chậu Cây Đang Sẵn Hàng
+              Danh Mục Chậu Cây
             </h1>
           </div>
           <span className="text-xs text-[#132a1e]/60 font-semibold">
@@ -254,19 +275,21 @@ export default function ProductsPage({
             }}
             className="btn btn-primary btn-sm h-10 px-5 rounded-xl text-xs font-bold shadow-sm"
           >
-            Xem lại tất cả 90 chậu cây
+            Xem lại tất cả chậu cây
           </button>
         </div>
       ) : (
         <div className="space-y-12">
           {/* Lưới sản phẩm chính */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {filteredProducts.map((p) => (
+            {filteredProducts.map((p, index) => (
               <ProductCard
                 key={p.id}
                 product={p}
                 onSelectProduct={onSelectProduct}
                 onAddToCart={addToCart}
+                lazyImage={index >= 4}
+                prioritizeImage={index === 0}
               />
             ))}
           </div>
@@ -313,7 +336,7 @@ export default function ProductsPage({
   );
 }
 
-function ProductCard({ product: p, onSelectProduct, onAddToCart }) {
+function ProductCard({ product: p, onSelectProduct, onAddToCart, lazyImage = true, prioritizeImage = false }) {
   return (
     <div className="card group flex flex-col bg-white rounded-3xl shadow-sm hover:shadow-xl transition-all overflow-hidden border border-emerald-900/10 hover:border-[#059669]/50">
       <div
@@ -324,6 +347,8 @@ function ProductCard({ product: p, onSelectProduct, onAddToCart }) {
           alt={p.name}
           className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
           src={p.image}
+          loading={lazyImage ? 'lazy' : undefined}
+          fetchPriority={prioritizeImage ? 'high' : undefined}
           onError={(e) => handleImgError(e, getPlantImage(p.speciesId, p.speciesName))}
         />
         <span className="badge absolute top-3 left-3 h-auto py-1 px-2.5 bg-white/90 backdrop-blur-sm text-[#064e3b] border border-emerald-900/15 text-[11px] font-bold rounded-lg shadow-2xs">
@@ -331,7 +356,7 @@ function ProductCard({ product: p, onSelectProduct, onAddToCart }) {
         </span>
         <span className="badge absolute bottom-2.5 right-2.5 h-auto py-0.5 px-2 bg-black/65 backdrop-blur-xs text-white border border-white/15 text-[10px] font-semibold rounded-md gap-1">
           <span className="material-symbols-outlined text-[12px]">photo_library</span>
-          <span>{p.gallery?.length || 4} góc máy</span>
+          <span>{p.gallery?.length || 4} ảnh</span>
         </span>
         {p.stock <= 3 && (
           <span className="badge badge-error absolute bottom-3 left-3 h-auto py-0.5 px-2 text-white text-[10px] font-bold rounded-md border-0">
